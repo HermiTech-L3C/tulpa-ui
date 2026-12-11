@@ -6,10 +6,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: LoQiseaking69/Tulpa, path: _tulpa }
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --manifest-path _tulpa/Cargo.toml && echo "$PWD/_tulpa/target/release" >> $GITHUB_PATH
+      - name: Tulpa toolchain (built outside the package folder, so the scan doesn't see it)
+        run: |
+          git clone --depth 1 https://github.com/LoQiseaking69/Tulpa "$RUNNER_TEMP/tulpa"
+          cargo build --release --manifest-path "$RUNNER_TEMP/tulpa/Cargo.toml"
+          echo "$RUNNER_TEMP/tulpa/target/release" >> "$GITHUB_PATH"
       - name: tulpa-ui
         working-directory: ui
         run: |
