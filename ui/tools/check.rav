@@ -1,0 +1,22 @@
+# Checks style properties in Tulpa sources before they run:
+#
+#   tulpa run tulpa_modules/tulpa-ui/tools/check.rav app.rav views/*.rav
+#
+# Exit status 1 when anything is wrong (so it works as a CI step or a pre-commit hook).
+# This tool is the only part of tulpa-ui that uses the 'fs' capability: it reads the files given.
+
+from "../src/check" import check_source, format_findings
+
+let files = ARGS
+if len(files) == 0 {
+    print("usage: tulpa run check.rav FILE.rav ...")
+    exit(2)
+}
+let all = []
+for f in files { all.extend(check_source(read_file(f), f)) }
+if len(all) > 0 {
+    print(format_findings(all))
+    print(f"\n{len(all)} style problem{if len(all) == 1 { '' } else { 's' }}")
+    exit(1)
+}
+print(f"styles ok in {len(files)} file{if len(files) == 1 { '' } else { 's' }}")

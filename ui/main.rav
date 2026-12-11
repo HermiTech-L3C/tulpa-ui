@@ -1,0 +1,23 @@
+# tulpa-ui: declarative UI components, typed CSS-like styles and a flexbox/grid layout engine,
+# written in Tulpa. Backends (desktop window, HTML export, test recorder) share one interface.
+#
+#   import "tulpa-ui"
+#   from "tulpa-ui" import Column, Row, Text, Button, Style, state, App   (or tulpa_ui.Column ...)
+
+from "src/color" import Color, color
+from "src/style" import Style, style, PROPS, ENUMS, suggest, edges
+from "src/node" import Node, Column, Row, Box, Grid, Spacer, Text, Button
+from "src/state" import State, state
+from "src/layout" import LayoutBox, layout, measure, approx_measure, default_ctx
+from "src/paint" import paint, hit
+from "src/backend" import Backend, Recorder
+from "src/app" import App
+from "src/html" import to_html, css
+
+const VERSION = "0.1.0"
+
+# Lays out and paints a tree once, returning the display list (handy for snapshots and tests).
+fn render_once(root, width = 800, height = 600, ctx = nil, theme = nil) {
+    let c = if ctx == nil { default_ctx() } else { ctx }
+    paint(layout(root, c, width, height), c, theme)
+}

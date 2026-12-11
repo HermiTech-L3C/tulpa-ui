@@ -1,0 +1,18 @@
+# The tulpa-ui counter in a desktop window.   tulpa run examples/counter_window.rav
+
+import "tulpa-ui" as ui
+import "../main" as desktop     # in your project: import "tulpa-ui-desktop" as desktop
+
+let count = ui.state(0)
+
+fn view() {
+    ui.Column([
+        ui.Text("Counter", style: ui.Style(font_size: 22, font_weight: "bold")),
+        ui.Text(f"{count.get()}", style: ui.Style(font_size: 48, text_align: "center", color: "#00e5ff")),
+        ui.Row([ui.Button("−", on_click: |e| count.update(|n| n - 1)), ui.Spacer(),
+                ui.Button("Reset", disabled: count.get() == 0, on_click: |e| count.set(0)), ui.Spacer(),
+                ui.Button("+", on_click: |e| count.update(|n| n + 1))]),
+    ], style: ui.Style(padding: 24, gap: 16))
+}
+
+ui.App(view: view, title: "Counter", width: 360, height: 240).run(desktop.Window())

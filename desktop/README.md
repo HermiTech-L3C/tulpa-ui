@@ -1,0 +1,47 @@
+# tulpa-ui-desktop
+
+A desktop window backend for [tulpa-ui](../ui). Tulpa keeps all the UI logic (components,
+state, layout, hit testing); a small native helper, `tulpa-ui-host`, rasterizes tulpa-ui display
+lists with an embedded font and reports mouse and keyboard input.
+
+```tulpa
+import "tulpa-ui" as ui
+import "tulpa-ui-desktop" as desktop
+
+let count = ui.state(0)
+fn view() {
+    ui.Column([ui.Text(f"Count: {count.get()}"),
+               ui.Button("+", on_click: |e| count.update(|n| n + 1))], style: ui.Style(padding: 16, gap: 8))
+}
+ui.App(view: view, title: "Counter", width: 320, height: 160).run(desktop.Window())
+```
+
+`Snapshot(width:, height:)` renders off-screen with the same rasterizer and metrics and saves
+PNGs (`save_png(path)`): use it in tests, CI and docs. `examples/snapshot.rav` writes one.
+
+## How it works
+
+`Window.open()` starts `tulpa-ui-host` with `proc::start` and exchanges JSON lines with it:
+frames (`{"op": "frame", "ops": [...]}`), text measurement requests (cached), and events
+(`click`, `resize`, `key`, `close`). The helper is Rust (winit, softbuffer, tiny-skia, fontdue;
+source in `host/`) and ships prebuilt for each platform under `native/<os>-<arch>/`, so
+installing the package installs only the build for your machine.
+
+Set `TULPA_UI_HOST=/path/to/tulpa-ui-host` to use a helper you built yourself
+(`cargo build --release` in `host/`).
+
+## Capabilities
+
+`proc` (to start the helper) and `native` (the helper binaries). The registry's scan can't see
+inside native code; the helper's full source is in `host/`, and the release builds come from the
+repository's CI.
+
+## Platforms
+
+Builds: linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64 (from CI).
+Tulpa Field (Android/iOS) and embedded targets use other backends.
+
+## License
+
+Apache-2.0. The embedded DejaVu Sans fonts are under the Bitstream Vera license
+(`host/fonts/LICENSE-DejaVu.txt`).

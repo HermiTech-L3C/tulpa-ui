@@ -1,0 +1,58 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: LoQiseaking69/Tulpa, path: _tulpa }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --manifest-path _tulpa/Cargo.toml && echo "$PWD/_tulpa/target/release" >> $GITHUB_PATH
+      - name: tulpa-ui
+        working-directory: ui
+        run: |
+          tulpa test tests/*_test.rav
+          tulpa run tools/check.rav examples/*.rav
+          tulpa pkg scan .
+      - name: tulpa-ui-desktop (headless)
+        working-directory: desktop
+        run: |
+          cargo build --release --manifest-path host/Cargo.toml
+          mkdir -p tulpa_modules && cp -r ../ui tulpa_modules/tulpa-ui
+          TULPA_UI_HOST=$PWD/host/target/release/tulpa-ui-host tulpa test tests/*_test.rav
+
+  host:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, dir: linux-x86_64, exe: tulpa-ui-host }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, dir: linux-aarch64, exe: tulpa-ui-host }
+          - { os: macos-13, target: x86_64-apple-darwin, dir: macos-x86_64, exe: tulpa-ui-host }
+          - { os: macos-14, target: aarch64-apple-darwin, dir: macos-aarch64, exe: tulpa-ui-host }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, dir: windows-x86_64, exe: tulpa-ui-host.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - run: cargo build --release --target ${{ matrix.target }} --manifest-path desktop/host/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ matrix.dir }}
+          path: desktop/host/target/${{ matrix.target }}/release/${{ matrix.exe }}
+
+  release:
+    needs: [test, host]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: _hosts }
+      - run: |
+          for d in _hosts/host-*; do t=${d#_hosts/host-}; mkdir -p desktop/native/$t; cp $d/* desktop/native/$t/; done
+          chmod +x desktop/native/*/tulpa-ui-host || true
+          ls -R desktop/native
+      - uses: actions/upload-artifact@v4
+        with: { name: tulpa-ui-desktop-package, path: desktop }

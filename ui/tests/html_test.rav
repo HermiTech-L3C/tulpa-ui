@@ -1,0 +1,24 @@
+from "../main" import to_html, css, Column, Row, Grid, Text, Button, Style
+
+define_test!(exports_flex_and_grid_css, {
+    let page = to_html(Column([
+        Text("Title <b>", style: Style(font_size: 20, font_weight: "bold")),
+        Row([Button("Go", key: "go"), Button("Off", disabled: true)], style: Style(gap: 8, justify: "end")),
+        Grid([Text("a"), Text("b")], style: Style(columns: [120, "1fr"], gap: 4)),
+    ], style: Style(padding: [8, 16])), title: "Demo")
+    assert (page.starts_with("<!doctype html>"))
+    assert (page.contains("<title>Demo</title>"))
+    assert (page.contains("Title &lt;b&gt;"))
+    assert (page.contains("flex-direction:column"))
+    assert (page.contains("padding:8px 16px 8px 16px"))
+    assert (page.contains("justify-content:flex-end"))
+    assert (page.contains("grid-template-columns:120px 1fr"))
+    assert (page.contains("data-key=\"go\""))
+    assert (page.contains(" disabled"))
+    assert (page.contains("font-weight:bold"))
+})
+
+define_test!(css_for_a_single_node, {
+    let c = css(Row([], style: Style(wrap: true, grow: 2, border_width: 1, border_color: "#ffffff", opacity: 0.5)))
+    assert (c.contains("flex-wrap:wrap") and c.contains("flex-grow:2") and c.contains("border:1px solid #ffffff") and c.contains("opacity:0.5"))
+})

@@ -1,0 +1,28 @@
+# Reactive state. A State holds one value; setting it marks every App that read it dirty, so the
+# next frame re-renders the view. There is no diffing to get wrong: the whole view function runs
+# again and the layout is recomputed, which is cheap at UI sizes.
+
+struct State {
+    value: any = nil
+    version: int = 0
+    _watchers: list = []
+
+    fn get(self) { self.value }
+
+    fn set(self, v) {
+        if v != self.value {
+            self.value = v
+            self.version += 1
+            for w in self._watchers { w(v) }
+        }
+        v
+    }
+
+    # set(f(current))
+    fn update(self, f) { self.set(f(self.value)) }
+
+    # Calls f(new_value) after every change.
+    fn watch(self, f) { self._watchers.push(f) }
+}
+
+fn state(initial) { State(value: initial) }

@@ -1,0 +1,74 @@
+# Colors: "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb(r, g, b)", "rgba(r, g, b, a)", a few
+# names, or a [r, g, b] / [r, g, b, a] list (0–255, alpha 0–1). Parsed once into a Color.
+
+const NAMES = {
+    "transparent": [0, 0, 0, 0.0], "black": [0, 0, 0, 1.0], "white": [255, 255, 255, 1.0],
+    "red": [255, 0, 0, 1.0], "green": [0, 128, 0, 1.0], "blue": [0, 0, 255, 1.0],
+    "gray": [128, 128, 128, 1.0], "grey": [128, 128, 128, 1.0], "yellow": [255, 255, 0, 1.0],
+    "orange": [255, 165, 0, 1.0], "purple": [128, 0, 128, 1.0], "cyan": [0, 255, 255, 1.0],
+    "magenta": [255, 0, 255, 1.0],
+}
+
+const _HEX = "0123456789abcdef"
+
+struct Color {
+    r: int
+    g: int
+    b: int
+    a: float = 1.0
+    invariant 0 <= self.r and self.r <= 255 and 0 <= self.g and self.g <= 255 and 0 <= self.b and self.b <= 255
+    invariant 0.0 <= self.a and self.a <= 1.0
+
+    # "#rrggbb", or "#rrggbbaa" when not opaque
+    fn hex(self) {
+        let h = |n| _HEX[n / 16] + _HEX[n % 16]
+        let s = "#" + h(self.r) + h(self.g) + h(self.b)
+        if self.a < 1.0 { s + h(int(round(self.a * 255))) } else { s }
+    }
+    fn css(self) {
+        if self.a >= 1.0 { self.hex() } else { f"rgba({self.r}, {self.g}, {self.b}, {self.a})" }
+    }
+    fn to_list(self) { [self.r, self.g, self.b, self.a] }
+    fn to_str(self) { self.css() }
+    fn op_eq(self, o) { type(o) == "object" and self.to_list() == o.to_list() }
+}
+
+fn _hexval(s) {
+    let v = 0
+    for c in s.lower().chars() {
+        let i = _HEX.find(c)
+        if i < 0 { error(f"'{s}' isn't hexadecimal") }
+        v = v * 16 + i
+    }
+    v
+}
+
+# Parses any accepted color form into a Color. Errors name the bad value.
+fn color(v) {
+    if v == nil { return nil }
+    if type(v) == "object" { return v }
+    if type(v) == "list" {
+        if len(v) != 3 and len(v) != 4 { error(f"a color list has 3 or 4 numbers, got {v}") }
+        return Color(int(v[0]), int(v[1]), int(v[2]), if len(v) == 4 { float(v[3]) } else { 1.0 })
+    }
+    if type(v) != "str" { error(f"not a color: {v}") }
+    let s = v.strip().lower()
+    if s in NAMES { let n = NAMES[s]; return Color(n[0], n[1], n[2], n[3]) }
+    if s.starts_with("#") {
+        let h = s[1..len(s)]
+        if len(h) == 3 or len(h) == 4 {
+            let full = ""
+            for c in h.chars() { full += c + c }
+            h = full
+        }
+        if len(h) != 6 and len(h) != 8 { error(f"bad hex color '{v}' (use #rgb, #rrggbb or #rrggbbaa)") }
+        let a = if len(h) == 8 { _hexval(h[6..8]) / 255.0 } else { 1.0 }
+        return Color(_hexval(h[0..2]), _hexval(h[2..4]), _hexval(h[4..6]), round(a, 3))
+    }
+    if s.starts_with("rgb") {
+        let inner = s.replace("rgba", "").replace("rgb", "").replace("(", "").replace(")", "")
+        let parts = inner.split(",").map(|p| p.strip())
+        return color(parts.map(|p| float(p)))
+    }
+    error(f"unknown color '{v}' (use #rrggbb, rgb(...), or one of {NAMES.keys().join(', ')})")
+}

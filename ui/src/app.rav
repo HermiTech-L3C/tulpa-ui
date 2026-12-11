@@ -1,0 +1,87 @@
+# App: renders `view()` through a backend and dispatches events to handlers.
+#
+#   let count = state(0)
+#   fn view() { Column([Text(f"Count: {count.get()}"), Button("+", on_click: |e| count.update(|n| n + 1))]) }
+#   App(view: view, title: "Counter").run(backend)
+#
+# Each frame: view() builds the tree, layout() places it, paint() makes a display list, the
+# backend presents it. Any State change made by a handler marks the app dirty, so the next frame
+# re-renders. step() runs one iteration, which is what tests and embedding hosts drive.
+
+from "layout" import layout
+from "paint" import paint, hit
+
+struct App {
+    view: fn
+    title: str = "Tulpa UI"
+    width: num = 800
+    height: num = 600
+    theme: any = nil
+    backend: any = nil
+    tree: any = nil
+    boxes: any = nil
+    dirty: bool = true
+    running: bool = false
+    frames: int = 0
+    errors: list = []
+
+    fn ctx(self) {
+        let b = self.backend
+        {"measure": |t, s, w, f| b.measure(t, s, w, f)}
+    }
+
+    # Rebuild, lay out and present one frame.
+    fn render(self) {
+        self.tree = self.view()
+        let sz = self.backend.size()
+        self.boxes = layout(self.tree, self.ctx(), sz[0], sz[1])
+        self.backend.present(paint(self.boxes, self.ctx(), self.theme))
+        self.dirty = false
+        self.frames += 1
+    }
+
+    # Handles one event. Returns false when the app should stop.
+    fn dispatch(self, e) {
+        match e.type {
+            "close" => { return false },
+            "resize" => { self.dirty = true },
+            "click" => {
+                if self.boxes != nil {
+                    let n = hit(self.boxes, e.x, e.y)
+                    if n != nil {
+                        e["node"] = n.key
+                        try { n.on_click(e) } catch err { self.errors.push(str(err)); print(f"tulpa-ui: on_click: {err}") }
+                        self.dirty = true
+                    }
+                }
+            },
+            _ => {},
+        }
+        true
+    }
+
+    # One iteration: wait for events, handle them, re-render if anything changed.
+    fn step(self, timeout = 0.05) {
+        for e in self.backend.poll(timeout) {
+            if not self.dispatch(e) { self.running = false; return false }
+        }
+        if self.dirty { self.render() }
+        true
+    }
+
+    # Opens the backend and runs until the window closes (or `max_frames` steps, for tests).
+    fn run(self, backend, max_steps = nil) {
+        self.backend = backend
+        backend.open(self.title, self.width, self.height)
+        self.running = true
+        self.render()
+        let steps = 0
+        while self.running {
+            if not self.step() { break }
+            steps += 1
+            if max_steps != nil and steps >= max_steps { break }
+        }
+        backend.close()
+        self
+    }
+}

@@ -1,0 +1,269 @@
+# Typed, CSS-like style properties. No cascade and no selectors: a Style belongs to one node.
+#
+#   Style(padding: 12, gap: 8, direction: "row", background: "#101820", border_radius: 6)
+#
+# * An unknown property is an error the moment the Style is built ("Style has no field ..."),
+#   and `tools/check.rav` finds them statically, before the program runs.
+# * Every value is checked in init(): enums against their allowed values (with a "did you mean"),
+#   lengths, colors and track lists against their forms.
+#
+# Lengths are pixels (a number), a percentage of the parent's content box ("50%"), or "auto".
+# Edges (padding, margin) are one number, [vertical, horizontal], or [top, right, bottom, left].
+
+from "color" import color
+
+# property -> kind; the single source of truth for validation, the checker and the docs
+const PROPS = {
+    # box model
+    "width": "length", "height": "length", "min_width": "length", "min_height": "length",
+    "max_width": "length", "max_height": "length", "padding": "edges", "margin": "edges",
+    "border_width": "number", "border_color": "color", "border_radius": "number",
+    # layout
+    "display": "enum", "direction": "enum", "justify": "enum", "align": "enum", "align_self": "enum",
+    "wrap": "bool", "grow": "number", "shrink": "number", "basis": "length",
+    "gap": "number", "row_gap": "number", "column_gap": "number",
+    # grid
+    "columns": "tracks", "rows": "tracks", "grid_column": "placement", "grid_row": "placement",
+    # color
+    "color": "color", "background": "color", "opacity": "number",
+    # typography
+    "font_size": "number", "font_weight": "weight", "font_family": "string", "line_height": "number",
+    "text_align": "enum",
+}
+
+const ENUMS = {
+    "display": ["flex", "grid", "none"],
+    "direction": ["row", "column"],
+    "justify": ["start", "end", "center", "space-between", "space-around", "space-evenly"],
+    "align": ["start", "end", "center", "stretch"],
+    "align_self": ["auto", "start", "end", "center", "stretch"],
+    "text_align": ["left", "center", "right"],
+}
+
+# Levenshtein distance, for "did you mean"
+fn _distance(a, b) {
+    let prev = []
+    for j in 0..=len(b) { prev.push(j) }
+    for i in 1..=len(a) {
+        let cur = [i]
+        for j in 1..=len(b) {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 }
+            cur.push(min([prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost]))
+        }
+        prev = cur
+    }
+    prev[len(b)]
+}
+
+# The closest of `options` to `word`, or nil when nothing is close.
+fn suggest(word, options) {
+    let best = nil
+    let best_d = 99
+    for o in options {
+        let d = _distance(word, o)
+        if d < best_d { best = o; best_d = d }
+    }
+    if best_d <= max(2, len(word) / 3) { best } else { nil }
+}
+
+fn _hint(word, options) {
+    let s = suggest(word, options)
+    if s != nil { f" (did you mean '{s}'?)" } else { "" }
+}
+
+fn _is_num(v) { type(v) == "int" or type(v) == "float" }
+
+fn _check_length(name, v) {
+    if v == nil or _is_num(v) { return }
+    if type(v) == "str" {
+        if v == "auto" { return }
+        if v.ends_with("%") {
+            let n = v[0..len(v) - 1]
+            if n.strip() != "" and (n.is_digit() or n.replace(".", "").is_digit()) { return }
+        }
+    }
+    error(f"Style.{name}: expected pixels (a number), a percentage like \"50%\", or \"auto\"; got {v}")
+}
+
+fn _check_edges(name, v) {
+    if v == nil or _is_num(v) { return }
+    if type(v) == "list" and (len(v) == 2 or len(v) == 4) and v.all(|x| _is_num(x)) { return }
+    error(f"Style.{name}: expected a number, [vertical, horizontal] or [top, right, bottom, left]; got {v}")
+}
+
+fn _check_track(name, t) {
+    if _is_num(t) or t == "auto" { return }
+    if type(t) == "str" and t.ends_with("fr") {
+        let n = t[0..len(t) - 2]
+        if n == "" or n.is_digit() or n.replace(".", "").is_digit() { return }
+    }
+    if type(t) == "str" and t.ends_with("%") { return }
+    error(f"Style.{name}: each track is pixels, \"Nfr\", \"N%\" or \"auto\"; got {t}")
+}
+
+fn _check(name, v) {
+    if v == nil { return }
+    let kind = PROPS[name]
+    match kind {
+        "length" => _check_length(name, v),
+        "edges" => _check_edges(name, v),
+        "number" => {
+            if not _is_num(v) { error(f"Style.{name}: expected a number; got {v}") }
+            if v < 0 and name != "margin" { error(f"Style.{name} can't be negative; got {v}") }
+            if name == "opacity" and v > 1 { error(f"Style.opacity is 0–1; got {v}") }
+        },
+        "bool" => { if type(v) != "bool" { error(f"Style.{name}: expected true or false; got {v}") } },
+        "string" => { if type(v) != "str" { error(f"Style.{name}: expected a string; got {v}") } },
+        "color" => color(v),
+        "weight" => {
+            if not (v in ["normal", "bold"] or (type(v) == "int" and v >= 100 and v <= 900 and v % 100 == 0)) {
+                error(f"Style.font_weight: \"normal\", \"bold\" or 100–900 in steps of 100; got {v}")
+            }
+        },
+        "enum" => {
+            let ok = ENUMS[name]
+            if not (v in ok) {
+                error(f"Style.{name} must be one of {ok.join(', ')}; got '{v}'" + _hint(str(v), ok))
+            }
+        },
+        "tracks" => {
+            if type(v) == "int" and v > 0 { return }
+            if type(v) != "list" or len(v) == 0 {
+                error(f"Style.{name}: a list of tracks like [200, \"1fr\", \"auto\"], or a count; got {v}")
+            }
+            for t in v { _check_track(name, t) }
+        },
+        "placement" => {
+            if type(v) == "int" and v >= 1 { return }
+            if type(v) == "list" and len(v) == 2 and type(v[0]) == "int" and type(v[1]) == "int" and v[0] >= 1 and v[1] >= 1 { return }
+            error(f"Style.{name}: a 1-based line number, or [line, span]; got {v}")
+        },
+        _ => error(f"Style.{name}: unknown kind {kind}"),
+    }
+}
+
+struct Style {
+    width: any = nil
+    height: any = nil
+    min_width: any = nil
+    min_height: any = nil
+    max_width: any = nil
+    max_height: any = nil
+    padding: any = nil
+    margin: any = nil
+    border_width: any = nil
+    border_color: any = nil
+    border_radius: any = nil
+    display: any = nil
+    direction: any = nil
+    justify: any = nil
+    align: any = nil
+    align_self: any = nil
+    wrap: any = nil
+    grow: any = nil
+    shrink: any = nil
+    basis: any = nil
+    gap: any = nil
+    row_gap: any = nil
+    column_gap: any = nil
+    columns: any = nil
+    rows: any = nil
+    grid_column: any = nil
+    grid_row: any = nil
+    color: any = nil
+    background: any = nil
+    opacity: any = nil
+    font_size: any = nil
+    font_weight: any = nil
+    font_family: any = nil
+    line_height: any = nil
+    text_align: any = nil
+
+    fn init(self) {
+        for name in PROPS.keys() { _check(name, self.get(name)) }
+    }
+
+    # The value of a property by name (nil when unset).
+    fn get(self, name) {
+        if not (name in PROPS) { error(f"Style has no property '{name}'" + _hint(name, PROPS.keys())) }
+        _field(self, name)
+    }
+
+    # A new Style: this one with `other`'s set properties on top. (Explicit composition replaces
+    # the cascade: nothing is inherited unless you merge it.)
+    fn merge(self, other) {
+        if other == nil { return self }
+        let d = self.to_dict()
+        for k, v in other.to_dict() { d[k] = v }
+        style(d)
+    }
+
+    # Only the properties that are set.
+    fn to_dict(self) {
+        let d = {}
+        for name in PROPS.keys() {
+            let v = _field(self, name)
+            if v != nil { d[name] = v }
+        }
+        d
+    }
+
+    fn to_str(self) { f"Style({self.to_dict()})" }
+}
+
+fn _field(s, name) {
+    match name {
+        "width" => s.width, "height" => s.height, "min_width" => s.min_width, "min_height" => s.min_height,
+        "max_width" => s.max_width, "max_height" => s.max_height, "padding" => s.padding, "margin" => s.margin,
+        "border_width" => s.border_width, "border_color" => s.border_color, "border_radius" => s.border_radius,
+        "display" => s.display, "direction" => s.direction, "justify" => s.justify, "align" => s.align,
+        "align_self" => s.align_self, "wrap" => s.wrap, "grow" => s.grow, "shrink" => s.shrink, "basis" => s.basis,
+        "gap" => s.gap, "row_gap" => s.row_gap, "column_gap" => s.column_gap, "columns" => s.columns,
+        "rows" => s.rows, "grid_column" => s.grid_column, "grid_row" => s.grid_row, "color" => s.color,
+        "background" => s.background, "opacity" => s.opacity, "font_size" => s.font_size,
+        "font_weight" => s.font_weight, "font_family" => s.font_family, "line_height" => s.line_height,
+        "text_align" => s.text_align,
+        _ => nil,
+    }
+}
+
+# Builds a Style from a dict, with a "did you mean" for misspelt property names.
+fn style(d) {
+    if d == nil { return Style() }
+    if type(d) == "object" { return d }
+    let s = Style()
+    for k, v in d {
+        if not (k in PROPS) { error(f"Style has no property '{k}'" + _hint(k, PROPS.keys())) }
+    }
+    _build(d)
+}
+
+fn _build(d) {
+    Style(width: d.get("width"), height: d.get("height"), min_width: d.get("min_width"),
+          min_height: d.get("min_height"), max_width: d.get("max_width"), max_height: d.get("max_height"),
+          padding: d.get("padding"), margin: d.get("margin"), border_width: d.get("border_width"),
+          border_color: d.get("border_color"), border_radius: d.get("border_radius"), display: d.get("display"),
+          direction: d.get("direction"), justify: d.get("justify"), align: d.get("align"),
+          align_self: d.get("align_self"), wrap: d.get("wrap"), grow: d.get("grow"), shrink: d.get("shrink"),
+          basis: d.get("basis"), gap: d.get("gap"), row_gap: d.get("row_gap"), column_gap: d.get("column_gap"),
+          columns: d.get("columns"), rows: d.get("rows"), grid_column: d.get("grid_column"),
+          grid_row: d.get("grid_row"), color: d.get("color"), background: d.get("background"),
+          opacity: d.get("opacity"), font_size: d.get("font_size"), font_weight: d.get("font_weight"),
+          font_family: d.get("font_family"), line_height: d.get("line_height"), text_align: d.get("text_align"))
+}
+
+# [top, right, bottom, left] in pixels for an edges value.
+fn edges(v) {
+    if v == nil { return [0, 0, 0, 0] }
+    if _is_num(v) { return [v, v, v, v] }
+    if len(v) == 2 { return [v[0], v[1], v[0], v[1]] }
+    v
+}
+
+# Resolves a length against a reference size (the parent's content box). nil for auto/unset.
+fn resolve(v, reference) {
+    if v == nil or v == "auto" { return nil }
+    if _is_num(v) { return float(v) }
+    if reference == nil { return nil }
+    float(v[0..len(v) - 1]) / 100.0 * reference
+}

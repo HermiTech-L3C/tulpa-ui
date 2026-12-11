@@ -1,0 +1,17 @@
+from "../src/check" import check_source
+
+define_test!(finds_unknown_properties_and_bad_enums, {
+    let src = "let a = Style(padding: 8, widht: 100, justify: \"centre\")\nColumn([], style: {\"gap\": 4, \"colour\": \"red\", align: \"middle\"})\n# Style(nope: 1)\nlet ok = Style(direction: \"row\")\n"
+    let f = check_source(src, "app.rav")
+    assert_eq!(len(f), 4)
+    assert_eq!([f[0].line, f[0].col], [1, 27])
+    assert (f[0].message.contains("did you mean 'width'"))
+    assert (f[1].message.contains("did you mean 'center'"))
+    assert (f[2].message.contains("'colour'"))
+    assert (f[3].message.contains("got 'middle'"))
+})
+
+define_test!(clean_source_has_no_findings, {
+    let src = "fn view() { Column([Text(\"Style(x: 1)\")], style: Style(gap: f(1), columns: [1, \"1fr\"])) }\n"
+    assert_eq!(check_source(src), [])
+})

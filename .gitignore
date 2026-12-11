@@ -1,0 +1,6 @@
+desktop/host/target/
+desktop/native/
+**/tulpa_modules/
+**/tulpa.lock
+out/
+*.png

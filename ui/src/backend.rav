@@ -1,0 +1,52 @@
+# Backends draw display lists and deliver input. The interface is all a backend implements, so
+# the same app runs on any of them:
+#
+#   desktop window    tulpa-ui-desktop (native helper, separate package)
+#   HTML/CSS export   html.rav in this package
+#   tests             Recorder below (records frames, replays scripted events)
+#   later             Tulpa Field, .RAV IDE live preview, embedded framebuffers
+#
+# Events are dicts: {type: "click", x, y}, {type: "resize", width, height}, {type: "key", key},
+# {type: "close"}. poll() returns the events since the last call (possibly none) and may wait up
+# to `timeout` seconds for the first one.
+
+interface Backend {
+    fn open(self, title, width, height)
+    fn size(self)
+    fn measure(self, text, size, weight, family)
+    fn present(self, ops)
+    fn poll(self, timeout)
+    fn close(self)
+}
+
+from "layout" import approx_measure
+
+# Headless backend for tests and CI: keeps every presented frame and plays back queued events.
+struct Recorder impl Backend {
+    width: num = 800
+    height: num = 600
+    frames: list = []
+    queue: list = []
+    title: str = ""
+    closed: bool = false
+    opened: bool = false
+
+    fn open(self, title, width, height) { self.title = title; self.width = width; self.height = height; self.opened = true }
+    fn size(self) { [self.width, self.height] }
+    fn measure(self, text, size, weight, family) { approx_measure(text, size, weight, family) }
+    fn present(self, ops) { self.frames.push(ops) }
+    fn poll(self, timeout) {
+        let out = self.queue
+        self.queue = []
+        if len(out) == 0 { out = [{"type": "close"}] }   # nothing scripted left: end the run
+        out
+    }
+    fn close(self) { self.closed = true }
+
+    # Queue events for the next poll().
+    fn click(self, x, y) { self.queue.push({"type": "click", "x": x, "y": y}) }
+    fn resize(self, w, h) { self.queue.push({"type": "resize", "width": w, "height": h}) }
+    fn last(self) { self.frames[-1] }
+    # Text of every text op in the last frame, in paint order.
+    fn texts(self) { self.last().filter(|o| o.op == "text").map(|o| o.text) }
+}

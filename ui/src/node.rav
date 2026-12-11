@@ -1,0 +1,104 @@
+# Declarative components. A view is a tree of Nodes built by plain function calls:
+#
+#   Column([
+#       Text(f"Count: {count.get()}", style: Style(font_size: 24)),
+#       Row([Button("−", on_click: |e| count.update(|n| n - 1)),
+#            Button("+", on_click: |e| count.update(|n| n + 1))], style: Style(gap: 8)),
+#   ], style: Style(padding: 16, gap: 12))
+#
+# Children are a list (nil entries are skipped, nested lists are flattened, so `if` expressions
+# and `map` results drop straight in). Event handlers are ordinary Tulpa functions that receive
+# an event dict ({type, x, y, node}).
+
+from "style" import style, Style
+
+const KINDS = ["column", "row", "text", "button", "box", "spacer", "grid"]
+
+struct Node {
+    kind: str
+    style: any = nil
+    children: list = []
+    text: str? = nil
+    on_click: fn? = nil
+    disabled: bool = false
+    key: any = nil
+    invariant self.kind in KINDS
+
+    fn to_str(self) {
+        let label = if self.text != nil { f" {self.text}" } else { "" }
+        f"<{self.kind}{label}{if len(self.children) > 0 { f' +{len(self.children)}' } else { '' }}>"
+    }
+
+    # Depth-first list of this node and every descendant.
+    fn walk(self) {
+        let out = [self]
+        for c in self.children { out.extend(c.walk()) }
+        out
+    }
+
+    # The first node (depth-first) whose key equals `k`, or nil.
+    fn find(self, k) {
+        for n in self.walk() { if n.key == k { return n } }
+        nil
+    }
+}
+
+fn _kids(children) {
+    let out = []
+    if children == nil { return out }
+    if type(children) != "list" { children = [children] }
+    for c in children {
+        if c == nil { continue }
+        if type(c) == "list" { out.extend(_kids(c)); continue }
+        if type(c) == "str" { out.push(Text(c)); continue }
+        if type(c) != "object" { error(f"a child must be a component, a string or a list; got {c}") }
+        out.push(c)
+    }
+    out
+}
+
+fn _with(base, s) {
+    let user = style(s)
+    base.merge(user)
+}
+
+# Vertical stack. Default: children stretch to the column's width.
+fn Column(children = [], style = nil, key = nil, on_click = nil) {
+    Node("column", style: _with(Style(display: "flex", direction: "column"), style), children: _kids(children),
+         key: key, on_click: on_click)
+}
+
+# Horizontal stack. Default: children are centred vertically.
+fn Row(children = [], style = nil, key = nil, on_click = nil) {
+    Node("row", style: _with(Style(display: "flex", direction: "row", align: "center"), style),
+         children: _kids(children), key: key, on_click: on_click)
+}
+
+# A plain container (column layout unless the style says otherwise).
+fn Box(children = [], style = nil, key = nil, on_click = nil) {
+    Node("box", style: _with(Style(display: "flex", direction: "column"), style), children: _kids(children),
+         key: key, on_click: on_click)
+}
+
+# Grid container: columns/rows tracks come from the style (Style(columns: [200, "1fr"])).
+fn Grid(children = [], style = nil, key = nil) {
+    Node("grid", style: _with(Style(display: "grid"), style), children: _kids(children), key: key)
+}
+
+# Takes up the free space along its parent's main axis.
+fn Spacer(grow = 1) {
+    Node("spacer", style: Style(grow: grow))
+}
+
+fn Text(text, style = nil, key = nil, on_click = nil) {
+    Node("text", style: _with(Style(), style), text: str(text), key: key, on_click: on_click)
+}
+
+# A clickable label. `on_click` receives the event; a disabled button ignores clicks.
+fn Button(label, on_click = nil, style = nil, disabled = false, key = nil) {
+    let base = Style(padding: [6, 14], border_radius: 6, border_width: 1, border_color: "#2b394b",
+                     background: if disabled { "#151b24" } else { "#1a2230" },
+                     color: if disabled { "#55657a" } else { "#d7e3f0" }, align: "center", justify: "center")
+    Node("button", style: _with(base, style), children: [Text(label, style: Style(color: base.color))],
+         text: str(label), on_click: on_click, disabled: disabled, key: key)
+}

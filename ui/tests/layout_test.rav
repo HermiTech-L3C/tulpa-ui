@@ -1,0 +1,106 @@
+from "../main" import Column, Row, Box, Grid, Spacer, Text, Button, Style, layout
+from "helpers" import rect_is, ctx, near
+
+define_test!(column_stacks_and_stretches, {
+    let root = Column([Text("abc", key: "a"), Text("hello", key: "b")], style: Style(padding: 10, gap: 5))
+    let b = layout(root, ctx(), 200, 100)
+    rect_is(b, 0, 0, 200, 100)
+    rect_is(b.find("a"), 10, 10, 180, 20)     # stretched across the column
+    rect_is(b.find("b"), 10, 35, 180, 20)
+})
+
+define_test!(row_grow_shrink_and_spacer, {
+    let root = Row([Box([], style: Style(width: 50), key: "fixed"), Box([], style: Style(grow: 1), key: "g1"),
+                    Box([], style: Style(grow: 3), key: "g3")], style: Style(align: "stretch"))
+    let b = layout(root, ctx(), 250, 40)
+    rect_is(b.find("fixed"), 0, 0, 50, 40)
+    rect_is(b.find("g1"), 50, 0, 50, 40)
+    rect_is(b.find("g3"), 100, 0, 150, 40)
+    # overflow shrinks in proportion to size
+    let tight = Row([Box([], style: Style(width: 100), key: "p"), Box([], style: Style(width: 300), key: "q")])
+    let t = layout(tight, ctx(), 200, 10)
+    assert (near(t.find("p").w, 50) and near(t.find("q").w, 150))
+    # min_width stops shrinking
+    let floor = Row([Box([], style: Style(width: 100, min_width: 90), key: "p"), Box([], style: Style(width: 300), key: "q")])
+    assert (near(layout(floor, ctx(), 200, 10).find("p").w, 90))
+})
+
+define_test!(justify_modes, {
+    fn xs(j) {
+        let r = Row([Text("ab", key: "a"), Text("cd", key: "b")], style: Style(justify: j))
+        let b = layout(r, ctx(), 100, 20)
+        [b.find("a").x, b.find("b").x]
+    }
+    assert_eq!(xs("start"), [0.0, 20.0])
+    assert_eq!(xs("end"), [60.0, 80.0])
+    assert_eq!(xs("center"), [30.0, 50.0])
+    assert_eq!(xs("space-between"), [0.0, 80.0])
+    assert_eq!(xs("space-around"), [15.0, 65.0])
+    let ev = xs("space-evenly")
+    assert (near(ev[0], 20) and near(ev[1], 60))
+})
+
+define_test!(align_and_align_self, {
+    let r = Row([Text("a", key: "top", style: Style(align_self: "start")), Text("b", key: "mid"),
+                 Text("c", key: "bot", style: Style(align_self: "end")), Box([], key: "st", style: Style(width: 5, align_self: "stretch"))],
+                style: Style(align: "center"))
+    let b = layout(r, ctx(), 100, 60)
+    assert (near(b.find("top").y, 0) and near(b.find("mid").y, 20) and near(b.find("bot").y, 40))
+    assert (near(b.find("st").h, 60))
+})
+
+define_test!(margins_padding_border_and_percent, {
+    let root = Column([Box([], key: "half", style: Style(width: "50%", height: 10, margin: [5, 0, 0, 10], align_self: "start"))],
+                      style: Style(padding: 10, border_width: 2))
+    let b = layout(root, ctx(), 224, 100)
+    # content box is 200 wide starting at x = 12
+    rect_is(b.find("half"), 22, 17, 100, 10)
+})
+
+define_test!(wrap_breaks_lines, {
+    let items = []
+    for i in 0..5 { items.push(Box([], key: f"i{i}", style: Style(width: 40, height: 10))) }
+    let r = Row(items, style: Style(wrap: true, gap: 10, align: "start"))
+    let b = layout(r, ctx(), 140, 100)
+    rect_is(b.find("i0"), 0, 0, 40, 10)
+    rect_is(b.find("i2"), 100, 0, 40, 10)
+    rect_is(b.find("i3"), 0, 20, 40, 10)      # second line, row gap = gap
+})
+
+define_test!(display_none_takes_no_space, {
+    let r = Column([Text("a", key: "a"), Text("hidden", style: Style(display: "none")), Text("b", key: "b")])
+    let b = layout(r, ctx(), 100, 100)
+    assert (near(b.find("b").y, 20))
+})
+
+define_test!(grid_tracks_gaps_and_spans, {
+    let g = Grid([
+        Box([], key: "a"), Box([], key: "b"), Box([], key: "c"),
+        Box([], key: "wide", style: Style(grid_column: [1, 2])), Box([], key: "d"),
+    ], style: Style(columns: [100, "1fr", "2fr"], rows: [30, 40], gap: 10))
+    let b = layout(g, ctx(), 400, 200)
+    # 400 - 100 - 2 * 10 = 280 for 3fr
+    rect_is(b.find("a"), 0, 0, 100, 30)
+    rect_is(b.find("b"), 110, 0, 93.3333333, 30)
+    assert (near(b.find("c").x, 213.3333333) and near(b.find("c").w, 186.6666667))
+    rect_is(b.find("wide"), 0, 40, 203.3333333, 40)
+    assert (near(b.find("d").x, 213.3333333) and near(b.find("d").y, 40))
+})
+
+define_test!(grid_auto_tracks_size_to_content, {
+    let g = Grid([Text("abcd", key: "label"), Text("x", key: "val"), Text("ab", key: "l2"), Text("y", key: "v2")],
+                 style: Style(columns: ["auto", "1fr"], column_gap: 8))
+    let b = layout(g, ctx(), 300, 100)
+    rect_is(b.find("label"), 0, 0, 40, 20)
+    rect_is(b.find("val"), 48, 0, 252, 20)
+    rect_is(b.find("v2"), 48, 20, 252, 20)
+})
+
+define_test!(nested_button_content_is_centred, {
+    let r = Row([Button("OK", key: "ok", style: Style(width: 100))])
+    let b = layout(r, ctx(), 300, 50)
+    let ok = b.find("ok")
+    let label = ok.children[0]
+    # padding 14 + border 1: content 70 wide, label 20 wide centred
+    assert (near(label.x, ok.x + 15 + 25))
+})

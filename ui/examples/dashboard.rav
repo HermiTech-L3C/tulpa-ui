@@ -1,0 +1,31 @@
+# A grid dashboard: fixed, flexible (fr) and content-sized (auto) tracks, spans and gaps.
+# Prints the computed layout, then the display list's size, then writes nothing: pure layout.
+
+from "../main" import Column, Row, Grid, Box, Text, Button, Style, layout, paint
+
+fn card(title, value, span = 1) {
+    Box([Text(title, style: Style(color: "#7d8ea3", font_size: 12)),
+         Text(value, style: Style(font_size: 26, font_weight: "bold"))],
+        style: Style(padding: 14, gap: 4, background: "#121821", border_radius: 8, grid_column: [1, span]))
+}
+
+fn view() {
+    Column([
+        Row([Text("Fleet", style: Style(font_size: 20, font_weight: "bold")), Box([], style: Style(grow: 1)),
+             Button("Refresh", key: "refresh")]),
+        Grid([
+            Box([card("Robots online", "12")], style: Style(grid_column: [1, 1])),
+            card("Battery (avg)", "78 %"),
+            card("Missions today", "41"),
+            Box([Text("Alerts", style: Style(font_weight: "bold")),
+                 Text("rover-3: low battery"), Text("arm-1: joint 4 over temperature")],
+                style: Style(padding: 14, gap: 6, background: "#1a1520", border_radius: 8, grid_column: [1, 3])),
+        ], style: Style(columns: ["1fr", "1fr", "1fr"], gap: 12, grow: 1)),
+    ], style: Style(padding: 20, gap: 16, background: "#07090d"))
+}
+
+let boxes = layout(view(), nil, 900, 520)
+for b in boxes.walk() {
+    if b.node.kind != "text" { print(b) }
+}
+print(f"{len(paint(boxes))} draw operations")

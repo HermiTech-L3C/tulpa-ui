@@ -1,0 +1,18 @@
+# Exports a view as a standalone HTML page, laid out by the browser with the same flexbox and
+# grid semantics:   tulpa run examples/export_html.rav > settings.html
+
+from "../main" import Column, Row, Grid, Text, Button, Style, to_html
+
+fn field(label, value) {
+    [Text(label, style: Style(color: "#7d8ea3")), Text(value)]
+}
+
+let page = Column([
+    Text("Robot settings", style: Style(font_size: 22, font_weight: "bold")),
+    Grid([field("Name", "rover-3"), field("Max speed", "1.2 m/s"), field("Firmware", "3.6.0")],
+         style: Style(columns: ["auto", "1fr"], column_gap: 24, row_gap: 8)),
+    Row([Button("Cancel", key: "cancel"), Button("Save", key: "save", style: Style(background: "#0aa3b8", color: "#07090d"))],
+        style: Style(gap: 8, justify: "end")),
+], style: Style(padding: 24, gap: 18, max_width: 480))
+
+print(to_html(page, title: "Robot settings"))

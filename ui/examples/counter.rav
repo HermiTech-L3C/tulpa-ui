@@ -1,0 +1,28 @@
+# The classic counter: state, a view function, and handlers bound to Tulpa functions.
+#
+#   tulpa run examples/counter.rav            # prints the HTML page (redirect it to a file)
+#
+# With tulpa-ui-desktop installed the same App opens in a window:
+#   App(...).run(tulpa_ui_desktop.Window())
+
+from "../main" import App, Column, Row, Text, Button, Spacer, Style, state, to_html
+
+let count = state(0)
+
+fn view() {
+    Column([
+        Text("Counter", style: Style(font_size: 22, font_weight: "bold")),
+        Text(f"{count.get()}", key: "value", style: Style(font_size: 48, text_align: "center",
+             color: if count.get() < 0 { "#ff4d6d" } else { "#00e5ff" })),
+        Row([
+            Button("−", key: "dec", on_click: |e| count.update(|n| n - 1)),
+            Spacer(),
+            Button("Reset", key: "reset", disabled: count.get() == 0, on_click: |e| count.set(0)),
+            Spacer(),
+            Button("+", key: "inc", on_click: |e| count.update(|n| n + 1)),
+        ]),
+    ], style: Style(padding: 24, gap: 16, width: 320, background: "#0c1016", border_radius: 12))
+}
+
+let app = App(view: view, title: "Counter", width: 368, height: 260)
+print(to_html(view(), title: "Counter"))

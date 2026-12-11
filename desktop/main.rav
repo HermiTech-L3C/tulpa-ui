@@ -1,0 +1,153 @@
+# tulpa-ui-desktop: a desktop window backend for tulpa-ui.
+#
+#   import "tulpa-ui" as ui
+#   import "tulpa-ui-desktop" as desktop
+#   ui.App(view: view, title: "Counter").run(desktop.Window())
+#
+# The window is drawn by a small native helper (tulpa-ui-host, shipped per platform under
+# native/<os>-<arch>/) that this package starts with proc:: and talks to over JSON lines. Tulpa
+# keeps all of the UI logic: components, state, layout and hit testing; the helper only
+# rasterizes display lists, measures text with its embedded font, and reports input.
+#
+# Snapshot(width, height) is the same helper without a window: it renders frames off-screen and
+# saves PNGs, for tests, CI and documentation.
+
+const VERSION = "0.1.0"
+
+# The helper's path: $TULPA_UI_HOST (development), else this package's installed native build,
+# else native/<os>-<arch>/ under the current directory (running the package's own tests).
+fn host_path() {
+    let p = proc::env("TULPA_UI_HOST", "")
+    if p != "" { return p }
+    try { return proc::native("tulpa-ui-desktop", "tulpa-ui-host") } catch e { }
+    let plat = proc::platform()
+    let exe = if plat.os == "windows" { "tulpa-ui-host.exe" } else { "tulpa-ui-host" }
+    f"{proc::cwd()}/native/{plat.target}/{exe}"
+}
+
+struct _Host {
+    proc: any = nil
+    next_id: int = 1
+    pending: list = []          # events that arrived while waiting for a reply
+    cache: dict = {}
+
+    fn start(self, args) {
+        self.proc = proc::start(host_path(), args, {"interactive": true})
+    }
+
+    fn send(self, msg) {
+        if self.proc == nil or not self.proc.running() { error("tulpa-ui-host isn't running") }
+        self.proc.send(msg)
+    }
+
+    fn request(self, msg, timeout = 5.0) {
+        let id = self.next_id
+        self.next_id += 1
+        msg["id"] = id
+        self.send(msg)
+        loop {
+            let m = self.proc.recv(timeout)
+            if m == nil {
+                let err = self.proc.read_stderr()
+                error(f"tulpa-ui-host didn't answer ({msg.op}){if err != '' { ': ' + err } else { '' }}")
+            }
+            if m.get("reply") == id { return m }
+            if m.get("type") != nil { self.pending.push(m) }
+        }
+    }
+
+    fn measure(self, text, size, weight, family) {
+        let k = f"{size}|{weight}|{text}"
+        let hit = self.cache.get(k)
+        if hit != nil { return hit }
+        let r = self.request({"op": "measure", "texts": [[text, size, weight]]})
+        let s = r.sizes[0]
+        self.cache[k] = s
+        s
+    }
+
+    fn events(self, timeout) {
+        let out = self.pending
+        self.pending = []
+        let first = if len(out) == 0 { self.proc.recv(timeout) } else { nil }
+        if first != nil { out.push(first) }
+        loop {
+            let m = self.proc.recv(0.0)
+            if m == nil { break }
+            out.push(m)
+        }
+        out.filter(|m| m.get("type") != nil)
+    }
+
+    fn stop(self) {
+        if self.proc != nil {
+            try { self.proc.send({"op": "close"}) } catch e { }
+            self.proc.shutdown(2.0)
+            self.proc = nil
+        }
+    }
+}
+
+# A desktop window. Implements tulpa-ui's Backend interface.
+struct Window {
+    width: num = 800
+    height: num = 600
+    background: str = "#07090d"
+    host: any = nil
+
+    fn open(self, title, width, height) {
+        self.width = width
+        self.height = height
+        self.host = _Host()
+        self.host.start([])
+        self.host.send({"op": "open", "title": title, "width": width, "height": height})
+    }
+    fn size(self) { [self.width, self.height] }
+    fn measure(self, text, size, weight, family) { self.host.measure(text, size, weight, family) }
+    fn present(self, ops) { self.host.send({"op": "frame", "ops": ops, "background": self.background}) }
+    fn poll(self, timeout) {
+        if not self.host.proc.running() { return [{"type": "close"}] }
+        let evs = self.host.events(timeout)
+        for e in evs {
+            if e.type == "resize" { self.width = e.width; self.height = e.height }
+        }
+        evs
+    }
+    fn close(self) { if self.host != nil { self.host.stop() } }
+}
+
+# Off-screen rendering with the same rasterizer and font metrics as Window.
+struct Snapshot {
+    width: num = 800
+    height: num = 600
+    background: str = "#07090d"
+    host: any = nil
+    queue: list = []
+    frames: int = 0
+
+    fn open(self, title, width, height) {
+        self.host = _Host()
+        self.host.start(["--headless", str(int(self.width)), str(int(self.height))])
+    }
+    fn size(self) { [self.width, self.height] }
+    fn measure(self, text, size, weight, family) { self.host.measure(text, size, weight, family) }
+    fn present(self, ops) {
+        self.host.send({"op": "frame", "ops": ops, "background": self.background})
+        self.frames += 1
+    }
+    fn poll(self, timeout) {
+        let out = self.queue
+        self.queue = []
+        if len(out) == 0 { out = [{"type": "close"}] }
+        out
+    }
+    fn close(self) { if self.host != nil { self.host.stop() } }
+
+    # Writes the last presented frame as a PNG.
+    fn save_png(self, path) {
+        let r = self.host.request({"op": "png", "path": path})
+        if not r.ok { error(f"couldn't write {path}: {r.error}") }
+        path
+    }
+    fn click(self, x, y) { self.queue.push({"type": "click", "x": x, "y": y}) }
+}

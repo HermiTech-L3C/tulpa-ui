@@ -1,0 +1,11 @@
+# Shared by the tests: compares rectangles to 0.01 px.
+fn near(a, b) { abs(a - b) < 0.01 }
+fn rect_is(box, x, y, w, h) {
+    if not (near(box.x, x) and near(box.y, y) and near(box.w, w) and near(box.h, h)) {
+        error(f"expected [{x}, {y}, {w}, {h}], got {box.rect()}")
+    }
+    true
+}
+# A measure function with exact, easy numbers: 10 px per character, 20 px lines.
+fn mono(text, size, weight, family) { [len(text) * 10.0, 20.0] }
+fn ctx() { {"measure": mono} }

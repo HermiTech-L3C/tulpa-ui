@@ -1,0 +1,110 @@
+# HTML/CSS export. Styles map one-to-one onto CSS (flexbox and grid), so the browser's own
+# layout engine reproduces the tree. Handlers can't run in a static page; buttons keep their
+# `key` as data-key so a page script can wire them up.
+#
+#   print(to_html(view(), title: "Counter"))      # tulpa run app.rav > counter.html
+
+from "color" import color
+from "style" import edges
+
+fn _esc(s) {
+    str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+fn _len(v) {
+    if v == nil { return nil }
+    if type(v) == "str" { v } else { f"{v}px" }
+}
+
+fn _edges(v) {
+    let e = edges(v)
+    f"{e[0]}px {e[1]}px {e[2]}px {e[3]}px"
+}
+
+fn _track(t) { if type(t) == "str" { t } else { f"{t}px" } }
+
+fn _justify(j) {
+    match j { "start" => "flex-start", "end" => "flex-end", _ => j }
+}
+
+fn _align(a) {
+    match a { "start" => "flex-start", "end" => "flex-end", _ => a }
+}
+
+# CSS declarations for one node's style.
+fn css(n) {
+    let s = n.style
+    let d = []
+    let add = |k, v| { if v != nil { d.push(f"{k}:{v}") } }
+    if n.kind == "text" {
+        add("display", if s.display == "none" { "none" } else { "block" })
+    } elif s.display == "grid" {
+        add("display", "grid")
+        let cols = s.columns
+        if type(cols) == "int" { add("grid-template-columns", f"repeat({cols}, 1fr)") }
+        elif cols != nil { add("grid-template-columns", cols.map(|t| _track(t)).join(" ")) }
+        if s.rows != nil {
+            if type(s.rows) == "int" { add("grid-template-rows", f"repeat({s.rows}, 1fr)") }
+            else { add("grid-template-rows", s.rows.map(|t| _track(t)).join(" ")) }
+        }
+    } elif s.display == "none" {
+        add("display", "none")
+    } else {
+        add("display", "flex")
+        add("flex-direction", s.direction or "column")
+        if s.wrap == true { add("flex-wrap", "wrap") }
+    }
+    add("justify-content", if s.justify != nil { _justify(s.justify) } else { nil })
+    add("align-items", if s.align != nil { _align(s.align) } else { nil })
+    add("align-self", if s.align_self != nil and s.align_self != "auto" { _align(s.align_self) } else { nil })
+    add("box-sizing", "border-box")
+    for p in [["width", s.width], ["height", s.height], ["min-width", s.min_width], ["min-height", s.min_height],
+              ["max-width", s.max_width], ["max-height", s.max_height], ["flex-basis", s.basis]] {
+        add(p[0], _len(p[1]))
+    }
+    if s.padding != nil { add("padding", _edges(s.padding)) }
+    if s.margin != nil { add("margin", _edges(s.margin)) }
+    if s.border_width != nil {
+        add("border", f"{s.border_width}px solid {if s.border_color != nil { color(s.border_color).css() } else { 'currentColor' }}")
+    }
+    add("border-radius", _len(s.border_radius))
+    add("flex-grow", s.grow)
+    add("flex-shrink", s.shrink)
+    if s.gap != nil { add("gap", f"{s.gap}px") }
+    if s.row_gap != nil { add("row-gap", f"{s.row_gap}px") }
+    if s.column_gap != nil { add("column-gap", f"{s.column_gap}px") }
+    let place = |v| if type(v) == "int" { f"{v}" } else { f"{v[0]} / span {v[1]}" }
+    if s.grid_column != nil { add("grid-column", place(s.grid_column)) }
+    if s.grid_row != nil { add("grid-row", place(s.grid_row)) }
+    if s.color != nil { add("color", color(s.color).css()) }
+    if s.background != nil { add("background", color(s.background).css()) }
+    add("opacity", s.opacity)
+    if s.font_size != nil { add("font-size", f"{s.font_size}px") }
+    add("font-weight", s.font_weight)
+    if s.font_family != nil { add("font-family", _esc(s.font_family)) }
+    add("line-height", s.line_height)
+    add("text-align", s.text_align)
+    d.join(";")
+}
+
+fn _el(n, depth) {
+    let pad = "  ".repeat(depth)
+    let key = if n.key != nil { f" data-key=\"{_esc(n.key)}\"" } else { "" }
+    let st = f" style=\"{css(n)}\""
+    if n.kind == "text" { return f"{pad}<span{key}{st}>{_esc(n.text)}</span>" }
+    let tag = if n.kind == "button" { "button" } else { "div" }
+    let attrs = if n.kind == "button" and n.disabled { " disabled" } else { "" }
+    let inner = n.children.map(|c| _el(c, depth + 1)).join("\n")
+    f"{pad}<{tag} class=\"tui-{n.kind}\"{key}{attrs}{st}>\n{inner}\n{pad}</{tag}>"
+}
+
+# A complete HTML document for a node tree.
+fn to_html(root, title = "Tulpa UI", background = "#07090d", color = "#e6edf3") {
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n" +
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
+    f"<title>{_esc(title)}</title>\n" +
+    f"<style>html,body{{margin:0;height:100%;background:{background};color:{color};" +
+    "font:14px/1.3 system-ui,-apple-system,'Segoe UI',sans-serif}" +
+    "body>div{min-height:100%}button{font:inherit;cursor:pointer}</style>\n</head>\n<body>\n" +
+    _el(root, 0) + "\n</body>\n</html>\n"
+}

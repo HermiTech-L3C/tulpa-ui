@@ -1,0 +1,104 @@
+from "../main" import App, Recorder, Column, Row, Text, Button, Style, state, render_once, hit, layout
+from "helpers" import ctx
+
+fn counter_app(count, log) {
+    fn view() {
+        Column([
+            Text(f"Count: {count.get()}", key: "label"),
+            Row([Button("-", on_click: |e| count.update(|n| n - 1), key: "dec"),
+                 Button("+", on_click: |e| { count.update(|n| n + 1); log.push(e.node) }, key: "inc"),
+                 Button("off", disabled: true, on_click: |e| count.set(999), key: "off"),
+                 Button("boom", on_click: |e| error("handler failed"), key: "boom")], style: Style(gap: 8)),
+        ], style: Style(padding: 16, gap: 12))
+    }
+    App(view: view, title: "Counter", width: 400, height: 200)
+}
+
+fn center(app, key) {
+    let b = app.boxes.find(key)
+    [b.x + b.w / 2, b.y + b.h / 2]
+}
+
+define_test!(clicks_run_handlers_and_rerender, {
+    let count = state(0)
+    let log = []
+    let app = counter_app(count, log)
+    let rec = Recorder(width: 400, height: 200)
+    app.backend = rec
+    rec.open(app.title, 400, 200)
+    app.render()
+    assert_eq!(rec.texts()[0], "Count: 0")
+    let p = center(app, "inc")
+    rec.click(p[0], p[1])
+    rec.click(p[0], p[1])
+    app.step()
+    assert_eq!(count.get(), 2)
+    assert_eq!(rec.texts()[0], "Count: 2")
+    assert_eq!(log, ["inc", "inc"])
+    let d = center(app, "dec")
+    rec.click(d[0], d[1])
+    app.step()
+    assert_eq!(rec.texts()[0], "Count: 1")
+})
+
+define_test!(disabled_buttons_and_failing_handlers, {
+    let count = state(5)
+    let app = counter_app(count, [])
+    let rec = Recorder(width: 400, height: 200)
+    app.backend = rec
+    rec.open("x", 400, 200)
+    app.render()
+    let off = center(app, "off")
+    rec.click(off[0], off[1])
+    let boom = center(app, "boom")
+    rec.click(boom[0], boom[1])
+    app.step()
+    assert_eq!(count.get(), 5)
+    assert_eq!(len(app.errors), 1)
+    assert (app.errors[0].contains("handler failed"))
+})
+
+define_test!(run_loop_opens_renders_and_closes, {
+    let count = state(0)
+    let rec = Recorder()
+    let app = counter_app(count, [])
+    app.run(rec)                      # the recorder closes after its scripted events
+    assert (rec.opened and rec.closed)
+    assert_eq!(rec.title, "Counter")
+    assert_eq!(len(rec.frames), 1)
+})
+
+define_test!(resize_relayouts, {
+    let rec = Recorder(width: 400, height: 200)
+    let app = counter_app(state(0), [])
+    app.backend = rec
+    rec.open("x", 400, 200)
+    app.render()
+    rec.width = 600
+    rec.resize(600, 200)
+    app.step()
+    let bg = app.boxes
+    assert_eq!(bg.w, 600.0)
+    assert_eq!(app.frames, 2)
+})
+
+define_test!(display_list_shape, {
+    let ops = render_once(Column([Text("hi", style: Style(color: "#ff0000", font_size: 18))],
+                                 style: Style(background: "#101010", padding: 4)), 100, 50)
+    assert_eq!(ops[0].op, "rect")
+    assert_eq!(ops[0].fill, "#101010")
+    assert_eq!(ops[1].op, "text")
+    assert_eq!(ops[1].color, "#ff0000")
+    assert_eq!(ops[1].size, 18.0)
+    assert_eq!(ops[1].x, 4.0)
+})
+
+define_test!(hit_testing_finds_the_deepest_handler, {
+    let clicked = []
+    let root = Column([Row([Text("inner", key: "t")], on_click: |e| clicked.push("row"), key: "row")])
+    let b = layout(root, ctx(), 200, 100)
+    let t = b.find("t")
+    let n = hit(b, t.x + 1, t.y + 1)
+    assert_eq!(n.key, "row")             # the text has no handler, its row does
+    assert_eq!(hit(b, 150, 90), nil)
+})

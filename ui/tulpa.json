@@ -1,0 +1,16 @@
+{
+  "name": "tulpa-ui",
+  "version": "0.1.0",
+  "kind": "library",
+  "description": "Declarative UI components, typed CSS-like styles and a flexbox/grid layout engine in pure Tulpa, with pluggable backends (HTML export and a test recorder included; desktop window in tulpa-ui-desktop).",
+  "license": "Apache-2.0",
+  "entry": "main.rav",
+  "tulpa": ">=3.6",
+  "platforms": ["desktop", "android", "ios"],
+  "capabilities": ["fs"],
+  "keywords": ["ui", "gui", "layout", "flexbox", "grid", "css", "components", "declarative"],
+  "category": "ui",
+  "authors": ["LoQiseaking69"],
+  "repository": "https://github.com/LoQiseaking69/tulpa-ui",
+  "dependencies": {}
+}

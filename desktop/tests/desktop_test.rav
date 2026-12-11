@@ -1,0 +1,43 @@
+# Runs the real native helper off-screen (no display needed).
+
+import "tulpa-ui" as ui
+import "../main" as desktop
+
+fn counter(count) {
+    fn view() {
+        ui.Column([ui.Text(f"Count: {count.get()}", key: "label"),
+                   ui.Button("+", key: "inc", on_click: |e| count.update(|n| n + 1))], style: ui.Style(padding: 16, gap: 8))
+    }
+    view
+}
+
+define_test!(helper_measures_with_its_font, {
+    let snap = desktop.Snapshot(width: 200, height: 100)
+    snap.open("t", 200, 100)
+    let w1 = snap.measure("Hello", 14, "normal", nil)
+    let w2 = snap.measure("Hello", 28, "bold", nil)
+    let wide = snap.measure("WWWW", 14, "normal", nil)
+    let narrow = snap.measure("iiii", 14, "normal", nil)
+    snap.close()
+    assert (w1[0] > 20 and w1[0] < 60)
+    assert (w2[0] > w1[0] * 1.8)
+    assert (wide[0] > narrow[0] * 2)        # real glyph advances, not an estimate
+    assert (w1[1] >= 14)
+})
+
+define_test!(app_renders_clicks_and_saves_png, {
+    let count = ui.state(0)
+    let snap = desktop.Snapshot(width: 240, height: 120)
+    let app = ui.App(view: counter(count), width: 240, height: 120)
+    app.backend = snap
+    snap.open("t", 240, 120)
+    app.render()
+    let b = app.boxes.find("inc")
+    snap.click(b.x + b.w / 2, b.y + b.h / 2)
+    app.step()
+    assert_eq!(count.get(), 1)
+    assert_eq!(snap.frames, 2)
+    let path = f"/tmp/tulpa-ui-desktop-test-{proc::pid()}.png"
+    assert_eq!(snap.save_png(path), path)
+    snap.close()
+})

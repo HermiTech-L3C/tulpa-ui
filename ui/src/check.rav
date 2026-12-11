@@ -1,0 +1,152 @@
+# Static style checker: finds unknown style properties and invalid enum values in source text,
+# before anything runs. It looks at `Style(...)` calls and `style: {...}` dict literals.
+#
+#   check_source(text, "app.rav")  ->  [{file, line, col, message}]
+#
+# It reads text only (no imports are followed), so dynamic styles built at run time are
+# checked when they're constructed instead.
+
+from "style" import PROPS, ENUMS, suggest
+
+fn _ident_char(c) { c.is_alpha() or c.is_digit() or c == "_" }
+
+# index of the bracket matching the one at `open`, skipping strings; -1 if unbalanced
+fn _match(src, open) {
+    let depth = 0
+    let i = open
+    let quote = nil
+    while i < len(src) {
+        let c = src[i]
+        if quote != nil {
+            if c == "\\" { i += 2; continue }
+            if c == quote { quote = nil }
+        } elif c == "\"" or c == "'" {
+            quote = c
+        } elif c == "#" {
+            while i < len(src) and src[i] != "\n" { i += 1 }
+            continue
+        } elif c == "(" or c == "[" or c == "{" {
+            depth += 1
+        } elif c == ")" or c == "]" or c == "}" {
+            depth -= 1
+            if depth == 0 { return i }
+        }
+        i += 1
+    }
+    -1
+}
+
+# top-level comma-separated pieces of src[a..b], with their start offsets
+fn _split(src, a, b) {
+    let out = []
+    let depth = 0
+    let start = a
+    let i = a
+    let quote = nil
+    while i < b {
+        let c = src[i]
+        if quote != nil {
+            if c == "\\" { i += 2; continue }
+            if c == quote { quote = nil }
+        } elif c == "\"" or c == "'" { quote = c }
+        elif c == "(" or c == "[" or c == "{" { depth += 1 }
+        elif c == ")" or c == "]" or c == "}" { depth -= 1 }
+        elif c == "," and depth == 0 { out.push([start, i]); start = i + 1 }
+        i += 1
+    }
+    if start < b { out.push([start, b]) }
+    out
+}
+
+fn _pos(src, off) {
+    let line = 1
+    let col = 1
+    for i in 0..off {
+        if src[i] == "\n" { line += 1; col = 1 } else { col += 1 }
+    }
+    [line, col]
+}
+
+fn _unquote(s) {
+    let t = s.strip()
+    if len(t) >= 2 and (t[0] == "\"" or t[0] == "'") and t[len(t) - 1] == t[0] { t[1..len(t) - 1] } else { nil }
+}
+
+fn _check_pair(src, file, key_off, key, value, out) {
+    let p = _pos(src, key_off)
+    if not (key in PROPS) {
+        let s = suggest(key, PROPS.keys())
+        out.push({"file": file, "line": p[0], "col": p[1],
+                  "message": f"unknown style property '{key}'" + (if s != nil { f" (did you mean '{s}'?)" } else { "" })})
+        return
+    }
+    if key in ENUMS {
+        let lit = _unquote(value)
+        if lit != nil and not (lit in ENUMS[key]) {
+            let s = suggest(lit, ENUMS[key])
+            out.push({"file": file, "line": p[0], "col": p[1],
+                      "message": f"{key} must be one of {ENUMS[key].join(', ')}; got '{lit}'" + (if s != nil { f" (did you mean '{s}'?)" } else { "" })})
+        }
+    }
+}
+
+fn _args(src, file, a, b, dict_form, out) {
+    for piece in _split(src, a, b) {
+        let text = src[piece[0]..piece[1]]
+        let colon = -1
+        let depth = 0
+        for i, c in enumerate(text.chars()) {
+            if c == "(" or c == "[" or c == "{" { depth += 1 } elif c == ")" or c == "]" or c == "}" { depth -= 1 }
+            elif c == ":" and depth == 0 { colon = i; break }
+        }
+        if colon < 0 { continue }
+        let raw = text[0..colon]
+        let key = raw.strip()
+        let unq = _unquote(key)
+        if unq != nil { key = unq }
+        elif dict_form == false and not key.chars().all(|c| _ident_char(c)) { continue }
+        if key == "" { continue }
+        let lead = len(raw) - len(raw.lstrip())
+        _check_pair(src, file, piece[0] + lead, key, text[colon + 1..len(text)], out)
+    }
+}
+
+fn check_source(src, file = "<source>") {
+    let out = []
+    let i = 0
+    let n = len(src)
+    while i < n {
+        # Style( ... )
+        if src[i] == "S" and i + 6 <= n and src[i..i + 6] == "Style(" and (i == 0 or not _ident_char(src[i - 1])) {
+            let close = _match(src, i + 5)
+            if close > 0 { _args(src, file, i + 6, close, false, out) }
+            i += 6
+            continue
+        }
+        # style: { ... }   (keyword argument holding a dict literal)
+        if src[i] == "s" and i + 6 <= n and src[i..i + 6] == "style:" and (i == 0 or not _ident_char(src[i - 1])) {
+            let j = i + 6
+            while j < n and (src[j] == " " or src[j] == "\t") { j += 1 }
+            if j < n and src[j] == "{" {
+                let close = _match(src, j)
+                if close > 0 { _args(src, file, j + 1, close, true, out) }
+            }
+            i += 6
+            continue
+        }
+        if src[i] == "#" {
+            while i < n and src[i] != "\n" { i += 1 }
+            continue
+        }
+        if src[i] == "\"" {
+            i += 1
+            while i < n and src[i] != "\"" { if src[i] == "\\" { i += 1 }; i += 1 }
+        }
+        i += 1
+    }
+    out
+}
+
+fn format_findings(findings) {
+    findings.map(|f| f"{f.file}:{f.line}:{f.col}: {f.message}").join("\n")
+}

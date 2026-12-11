@@ -1,0 +1,65 @@
+# Turns a laid-out tree into a display list: plain dicts a backend can draw without knowing
+# anything about components or styles.
+#
+#   {op: "rect", x, y, w, h, fill, radius, border_width, border_color, opacity, id}
+#   {op: "text", x, y, w, h, text, size, weight, family, color, align, opacity, id}
+#
+# Colors are "#rrggbb" / "#rrggbbaa" strings (or nil for none). Coordinates are pixels from the
+# top-left of the surface. `id` is the box's index in depth-first order (stable for one frame).
+
+from "color" import color
+from "layout" import DEFAULT_FONT, text_metrics
+
+const DEFAULT_TEXT = "#e6edf3"
+
+fn _hex(c) { if c == nil { nil } else { color(c).hex() } }
+
+fn paint(box, ctx = nil, theme = nil) {
+    let ops = []
+    let text_color = if theme != nil { theme.get("color", DEFAULT_TEXT) } else { DEFAULT_TEXT }
+    if theme != nil and theme.get("background") != nil {
+        ops.push({"op": "rect", "x": box.x, "y": box.y, "w": box.w, "h": box.h, "fill": _hex(theme.background),
+                  "radius": 0, "border_width": 0, "border_color": nil, "opacity": 1.0, "id": -1})
+    }
+    let id = {"n": 0}
+    _paint(box, ops, text_color, 1.0, id)
+    ops
+}
+
+fn _paint(b, ops, inherited_color, inherited_opacity, id) {
+    let n = b.node
+    let s = n.style
+    let my_id = id.n
+    id.n += 1
+    if s.display == "none" { return }
+    let op = inherited_opacity * (if s.opacity != nil { float(s.opacity) } else { 1.0 })
+    let bw = if s.border_width != nil { float(s.border_width) } else { 0.0 }
+    if s.background != nil or (bw > 0 and s.border_color != nil) {
+        ops.push({"op": "rect", "x": b.x, "y": b.y, "w": b.w, "h": b.h, "fill": _hex(s.background),
+                  "radius": if s.border_radius != nil { float(s.border_radius) } else { 0.0 },
+                  "border_width": bw, "border_color": _hex(s.border_color), "opacity": op, "id": my_id})
+    }
+    # text color is the one place a value flows down the tree: a Text without a color takes its
+    # nearest ancestor's (a Button sets its label's color explicitly)
+    let col = if s.color != nil { _hex(s.color) } else { inherited_color }
+    if n.kind == "text" {
+        ops.push({"op": "text", "x": b.x, "y": b.y, "w": b.w, "h": b.h, "text": n.text,
+                  "size": if s.font_size != nil { float(s.font_size) } else { float(DEFAULT_FONT) },
+                  "weight": s.font_weight or "normal", "family": s.font_family, "color": col,
+                  "align": s.text_align or "left", "opacity": op, "id": my_id})
+    }
+    for c in b.children { _paint(c, ops, col, op, id) }
+}
+
+# The node that should receive a click at (x, y): the deepest box containing the point whose
+# node (or nearest ancestor) has an enabled on_click handler. nil if none.
+fn hit(box, x, y) {
+    if not box.contains(x, y) or box.node.style.display == "none" { return nil }
+    let i = len(box.children) - 1
+    while i >= 0 {
+        let h = hit(box.children[i], x, y)
+        if h != nil { return h }
+        i -= 1
+    }
+    if box.node.on_click != nil and not box.node.disabled { box.node } else { nil }
+}

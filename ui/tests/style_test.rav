@@ -1,0 +1,55 @@
+from "../main" import Style, style, color, edges, suggest
+
+define_test!(valid_styles_build, {
+    let s = Style(width: "50%", padding: [4, 8], direction: "row", justify: "space-between", columns: [120, "1fr", "auto"],
+                  grid_column: [1, 2], font_weight: 700, background: "#0af", opacity: 0.5)
+    assert_eq!(s.get("padding"), [4, 8])
+    assert_eq!(edges(s.padding), [4, 8, 4, 8])
+    assert_eq!(edges([1, 2, 3, 4]), [1, 2, 3, 4])
+    assert_eq!(edges(5), [5, 5, 5, 5])
+})
+
+define_test!(unknown_properties_fail_with_a_suggestion, {
+    let e1 = ""
+    try { Style(widht: 1) } catch e { e1 = e }
+    assert (e1.contains("no field 'widht'"))
+    let e2 = ""
+    try { style({"backgrund": "#000"}) } catch e { e2 = e }
+    assert (e2.contains("did you mean 'background'"))
+})
+
+define_test!(invalid_values_fail, {
+    for bad in [|| Style(justify: "centre"), || Style(direction: "diagonal"), || Style(width: "wide"),
+                || Style(padding: [1, 2, 3]), || Style(columns: ["1fx"]), || Style(opacity: 2),
+                || Style(font_weight: 450), || Style(background: "#12"), || Style(grid_row: [0, 1]),
+                || Style(gap: -1), || Style(wrap: "yes")] {
+        let failed = false
+        try { bad() } catch e { failed = true }
+        assert (failed)
+    }
+    let msg = ""
+    try { Style(justify: "centre") } catch e { msg = e }
+    assert (msg.contains("did you mean 'center'"))
+})
+
+define_test!(merge_is_explicit_composition, {
+    let base = Style(padding: 8, color: "white")
+    let m = base.merge(Style(color: "red", gap: 4))
+    assert_eq!(m.padding, 8)
+    assert_eq!(m.color, "red")
+    assert_eq!(m.gap, 4)
+    assert_eq!(base.color, "white")
+})
+
+define_test!(colors_parse, {
+    assert_eq!(color("#0af").hex(), "#00aaff")
+    assert_eq!(color("rgb(255, 0, 0)").hex(), "#ff0000")
+    assert_eq!(color("#ff000080").css(), "rgba(255, 0, 0, 0.502)")
+    assert (color("red") == color("#f00"))
+    assert_eq!(color([1, 2, 3]).hex(), "#010203")
+})
+
+define_test!(suggestions, {
+    assert_eq!(suggest("colr", ["color", "columns"]), "color")
+    assert_eq!(suggest("zzzzzz", ["color"]), nil)
+})
