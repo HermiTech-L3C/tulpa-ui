@@ -1,0 +1,28 @@
+# Renders a view off-screen and saves a PNG:   tulpa run examples/snapshot.rav out.png
+
+import "tulpa-ui" as ui
+import "../main" as desktop     # in your project: import "tulpa-ui-desktop" as desktop
+
+fn view() {
+    ui.Column([
+        ui.Text("Fleet status", style: ui.Style(font_size: 20, font_weight: "bold")),
+        ui.Grid([
+            ui.Box([ui.Text("Online", style: ui.Style(color: "#7d8ea3", font_size: 12)), ui.Text("12", style: ui.Style(font_size: 28, font_weight: "bold"))],
+                   style: ui.Style(padding: 12, background: "#121821", border_radius: 8)),
+            ui.Box([ui.Text("Battery", style: ui.Style(color: "#7d8ea3", font_size: 12)), ui.Text("78 %", style: ui.Style(font_size: 28, font_weight: "bold"))],
+                   style: ui.Style(padding: 12, background: "#121821", border_radius: 8)),
+            ui.Box([ui.Text("Alerts", style: ui.Style(color: "#ffb547", font_size: 12)), ui.Text("2", style: ui.Style(font_size: 28, font_weight: "bold", color: "#ffb547"))],
+                   style: ui.Style(padding: 12, background: "#1a1520", border_radius: 8, border_width: 1, border_color: "#ffb54766")),
+        ], style: ui.Style(columns: 3, gap: 12)),
+        ui.Row([ui.Spacer(), ui.Button("Details"), ui.Button("Dispatch", style: ui.Style(background: "#0aa3b8", color: "#07090d"))], style: ui.Style(gap: 8)),
+    ], style: ui.Style(padding: 20, gap: 16))
+}
+
+let out = if len(ARGS) > 0 { ARGS[0] } else { "snapshot.png" }
+let snap = desktop.Snapshot(width: 520, height: 230)
+let app = ui.App(view: view, width: 520, height: 230)
+app.backend = snap
+snap.open("snapshot", 520, 230)
+app.render()
+print(snap.save_png(out))
+snap.close()

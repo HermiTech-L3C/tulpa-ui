@@ -1,0 +1,16 @@
+{
+  "name": "tulpa-ui-desktop",
+  "version": "0.1.0",
+  "kind": "library",
+  "description": "Desktop window backend for tulpa-ui: a small native helper rasterizes tulpa-ui display lists and reports input; also renders off-screen PNG snapshots.",
+  "license": "Apache-2.0",
+  "entry": "main.rav",
+  "tulpa": ">=3.6",
+  "platforms": ["desktop"],
+  "capabilities": ["proc", "native"],
+  "keywords": ["ui", "gui", "desktop", "window", "renderer"],
+  "category": "ui",
+  "authors": ["LoQiseaking69"],
+  "repository": "https://github.com/HermiTech-L3C/tulpa-ui",
+  "dependencies": {"tulpa-ui": "^0.1"}
+}
