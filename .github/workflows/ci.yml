@@ -48,6 +48,8 @@ jobs:
   release:
     needs: [test, host]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -58,3 +60,11 @@ jobs:
           ls -R desktop/native
       - uses: actions/upload-artifact@v4
         with: { name: tulpa-ui-desktop-package, path: desktop }
+      - name: Publishable package on the package/tulpa-ui-desktop branch (main only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          rm -rf /tmp/pkg && cp -r desktop /tmp/pkg && rm -rf /tmp/pkg/host/target
+          cd /tmp/pkg && git init -q -b package/tulpa-ui-desktop
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "tulpa-ui-desktop package with native builds from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" package/tulpa-ui-desktop
