@@ -11,6 +11,6 @@
   "keywords": ["ui", "gui", "desktop", "window", "renderer"],
   "category": "ui",
   "authors": ["LoQiseaking69"],
-  "repository": "https://github.com/LoQiseaking69/tulpa-ui",
+  "repository": "https://github.com/HermiTech-L3C/tulpa-ui",
   "dependencies": {"tulpa-ui": "^0.1"}
 }
