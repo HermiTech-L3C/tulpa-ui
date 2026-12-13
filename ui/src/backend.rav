@@ -6,9 +6,14 @@
 #   tests             Recorder below (records frames, replays scripted events)
 #   later             Tulpa Field, .RAV IDE live preview, embedded framebuffers
 #
-# Events are dicts: {type: "click", x, y}, {type: "resize", width, height}, {type: "key", key},
-# {type: "close"}. poll() returns the events since the last call (possibly none) and may wait up
-# to `timeout` seconds for the first one.
+# Events are dicts: {type: "click", x, y}, {type: "resize", width, height},
+# {type: "key", key, text, ctrl, shift, alt, meta, repeat}, {type: "mousedown" | "mousemove" |
+# "mouseup", x, y, button, clicks, ...modifiers}, {type: "wheel", x, y, dx, dy}, {type: "close"}.
+# poll() returns the events since the last call (possibly none) and may wait up to `timeout`
+# seconds for the first one.
+#
+# Optional extras an App uses when a backend has them: set_title(t), clipboard_get(),
+# clipboard_set(t).
 
 interface Backend {
     fn open(self, title, width, height)
@@ -30,6 +35,7 @@ struct Recorder impl Backend {
     title: str = ""
     closed: bool = false
     opened: bool = false
+    clip: str = ""
 
     fn open(self, title, width, height) { self.title = title; self.width = width; self.height = height; self.opened = true }
     fn size(self) { [self.width, self.height] }
@@ -43,10 +49,30 @@ struct Recorder impl Backend {
     }
     fn close(self) { self.closed = true }
 
+    fn set_title(self, t) { self.title = t }
+    fn clipboard_get(self) { self.clip }
+    fn clipboard_set(self, t) { self.clip = t }
+
     # Queue events for the next poll().
     fn click(self, x, y) { self.queue.push({"type": "click", "x": x, "y": y}) }
     fn resize(self, w, h) { self.queue.push({"type": "resize", "width": w, "height": h}) }
+    fn mouse(self, type, x, y, clicks = 1, shift = false) {
+        self.queue.push({"type": type, "x": x, "y": y, "button": "left", "clicks": clicks,
+                         "ctrl": false, "shift": shift, "alt": false, "meta": false})
+    }
+    fn scroll(self, x, y, dy, dx = 0) { self.queue.push({"type": "wheel", "x": x, "y": y, "dx": dx, "dy": dy}) }
+    # A key press: key("s", ctrl: true), key("Enter"), key("a", text: "a").
+    fn key(self, key, text = nil, ctrl = false, shift = false, alt = false, meta = false) {
+        self.queue.push(key_event(key, text, ctrl, shift, alt, meta))
+    }
+    # Types a string, one key event per character.
+    fn type_text(self, s) { for c in s.chars() { self.queue.push(key_event(c.lower(), c)) } }
     fn last(self) { self.frames[-1] }
     # Text of every text op in the last frame, in paint order.
     fn texts(self) { self.last().filter(|o| o.op == "text").map(|o| o.text) }
+}
+
+# The event dict for one key press (what Recorder.key and the desktop Snapshot queue).
+fn key_event(key, text = nil, ctrl = false, shift = false, alt = false, meta = false) {
+    {"type": "key", "key": key, "text": text, "ctrl": ctrl, "shift": shift, "alt": alt, "meta": meta, "repeat": false}
 }

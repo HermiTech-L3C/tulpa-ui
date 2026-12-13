@@ -5,11 +5,21 @@
 #   App(view: view, title: "Counter").run(backend)
 #
 # Each frame: view() builds the tree, layout() places it, paint() makes a display list, the
-# backend presents it. Any State change made by a handler marks the app dirty, so the next frame
-# re-renders. step() runs one iteration, which is what tests and embedding hosts drive.
+# backend presents it. Any handler call marks the app dirty, so the next frame re-renders.
+# step() runs one iteration, which is what tests and embedding hosts drive.
+#
+# Input:
+#   click                  the deepest node with on_click under the pointer
+#   mousedown/move/up      the deepest node with on_mouse under the pointer at mousedown; it keeps
+#                          receiving moves and the mouseup while the button is held (capture)
+#   wheel                  the deepest node with on_scroll under the pointer
+#   key                    App.on_key ({key, text, ctrl, shift, alt, meta, repeat}); `text` is
+#                          what the key types (nil for shortcuts and keys that type nothing)
+#   close                  App.on_close() may return false to keep the window open
+#   on_tick(now_ms)        called every step; return true to re-render (blinking carets, timers)
 
 from "layout" import layout
-from "paint" import paint, hit
+from "paint" import paint, hit, hit_box
 
 struct App {
     view: fn
@@ -17,6 +27,9 @@ struct App {
     width: num = 800
     height: num = 600
     theme: any = nil
+    on_key: fn? = nil
+    on_close: fn? = nil
+    on_tick: fn? = nil
     backend: any = nil
     tree: any = nil
     boxes: any = nil
@@ -24,6 +37,7 @@ struct App {
     running: bool = false
     frames: int = 0
     errors: list = []
+    capture: any = nil          # {key, box, handler} of the node holding the mouse
 
     fn ctx(self) {
         let b = self.backend
@@ -40,20 +54,75 @@ struct App {
         self.frames += 1
     }
 
+    fn _call(self, what, f, e) {
+        try { f(e) } catch err { self.errors.push(str(err)); print(f"tulpa-ui: {what}: {err}") }
+        self.dirty = true
+    }
+
+    # The current box of the node holding the mouse (the tree is rebuilt every frame).
+    fn _captured(self) {
+        let c = self.capture
+        if c.key != nil and self.boxes != nil {
+            let b = self.boxes.find(c.key)
+            if b != nil and b.node.on_mouse != nil { return b }
+        }
+        c.box
+    }
+
     # Handles one event. Returns false when the app should stop.
     fn dispatch(self, e) {
         match e.type {
-            "close" => { return false },
+            "close" => {
+                if self.on_close != nil {
+                    let keep = false
+                    try { keep = self.on_close() == false } catch err { self.errors.push(str(err)); print(f"tulpa-ui: on_close: {err}") }
+                    self.dirty = true
+                    if keep { return true }
+                }
+                return false
+            },
             "resize" => { self.dirty = true },
             "click" => {
                 if self.boxes != nil {
                     let n = hit(self.boxes, e.x, e.y)
                     if n != nil {
                         e["node"] = n.key
-                        try { n.on_click(e) } catch err { self.errors.push(str(err)); print(f"tulpa-ui: on_click: {err}") }
-                        self.dirty = true
+                        self._call("on_click", n.on_click, e)
                     }
                 }
+            },
+            "mousedown" => {
+                if self.boxes != nil {
+                    let b = hit_box(self.boxes, e.x, e.y, "on_mouse")
+                    if b != nil {
+                        self.capture = {"key": b.node.key, "box": b}
+                        e["node"] = b.node.key
+                        e["box"] = b.rect()
+                        self._call("on_mouse", b.node.on_mouse, e)
+                    }
+                }
+            },
+            "mousemove" | "mouseup" => {
+                if self.capture != nil {
+                    let b = self._captured()
+                    e["node"] = b.node.key
+                    e["box"] = b.rect()
+                    if e.type == "mouseup" { self.capture = nil }
+                    self._call("on_mouse", b.node.on_mouse, e)
+                }
+            },
+            "wheel" => {
+                if self.boxes != nil {
+                    let b = hit_box(self.boxes, e.x, e.y, "on_scroll")
+                    if b != nil {
+                        e["node"] = b.node.key
+                        e["box"] = b.rect()
+                        self._call("on_scroll", b.node.on_scroll, e)
+                    }
+                }
+            },
+            "key" => {
+                if self.on_key != nil { self._call("on_key", self.on_key, e) }
             },
             _ => {},
         }
@@ -65,8 +134,30 @@ struct App {
         for e in self.backend.poll(timeout) {
             if not self.dispatch(e) { self.running = false; return false }
         }
+        if self.on_tick != nil {
+            try {
+                if self.on_tick(millis()) == true { self.dirty = true }
+            } catch err { self.errors.push(str(err)); print(f"tulpa-ui: on_tick: {err}") }
+        }
         if self.dirty { self.render() }
         true
+    }
+
+    # Stops the run loop after the current step (a Quit command).
+    fn quit(self) { self.running = false }
+
+    # Window title, system clipboard: forwarded to the backend when it supports them.
+    fn set_title(self, t) {
+        self.title = t
+        if self.backend != nil { try { self.backend.set_title(t) } catch e { } }
+    }
+    fn clipboard(self) {
+        if self.backend == nil { return "" }
+        try { return str(self.backend.clipboard_get() or "") } catch e { }
+        ""
+    }
+    fn set_clipboard(self, t) {
+        if self.backend != nil { try { self.backend.clipboard_set(str(t)) } catch e { } }
     }
 
     # Opens the backend and runs until the window closes (or `max_frames` steps, for tests).

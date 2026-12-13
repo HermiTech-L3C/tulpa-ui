@@ -1,0 +1,12 @@
+# Tulpa Edit: a text and code editor written in Tulpa on tulpa-ui.
+#
+#   tulpa main.rav [FILE[:LINE[:COL]] | FOLDER]...
+#
+# The window comes from tulpa-ui-desktop. Everything else (buffers, undo, highlighting, find and
+# replace, the command palette, the explorer, running Tulpa programs) is in src/.
+
+import "tulpa-ui-desktop" as desktop
+from "src/app" import make_editor
+
+let made = make_editor(ARGS)
+made[1].run(desktop.Window(background: "#0b0f15"))

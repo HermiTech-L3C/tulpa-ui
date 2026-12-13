@@ -3,6 +3,8 @@
 #
 #   {op: "rect", x, y, w, h, fill, radius, border_width, border_color, opacity, id}
 #   {op: "text", x, y, w, h, text, size, weight, family, color, align, opacity, id}
+#   {op: "clip", x, y, w, h} ... {op: "unclip"}     later ops draw only inside the rectangle
+#                                                   (nested clips intersect)
 #
 # Colors are "#rrggbb" / "#rrggbbaa" strings (or nil for none). Coordinates are pixels from the
 # top-left of the surface. `id` is the box's index in depth-first order (stable for one frame).
@@ -48,7 +50,58 @@ fn _paint(b, ops, inherited_color, inherited_opacity, id) {
                   "weight": s.font_weight or "normal", "family": s.font_family, "color": col,
                   "align": s.text_align or "left", "opacity": op, "id": my_id})
     }
+    if n.kind == "canvas" and n.draw != nil {
+        ops.push({"op": "clip", "x": b.x, "y": b.y, "w": b.w, "h": b.h})
+        let drawn = n.draw(b)
+        if drawn != nil {
+            for o in drawn {
+                if o == nil { continue }
+                if o.get("opacity") == nil { o["opacity"] = op } else { o["opacity"] = float(o.opacity) * op }
+                if o.op == "text" {
+                    if o.get("color") == nil { o["color"] = col }
+                    if o.get("size") == nil { o["size"] = float(DEFAULT_FONT) }
+                    if o.get("weight") == nil { o["weight"] = "normal" }
+                    if o.get("align") == nil { o["align"] = "left" }
+                }
+                o["id"] = my_id
+                ops.push(o)
+            }
+        }
+        ops.push({"op": "unclip"})
+    }
     for c in b.children { _paint(c, ops, col, op, id) }
+}
+
+# Text op helper for Canvas draw functions: one line of text in the rectangle, vertically centred.
+fn text_op(x, y, w, h, text, color = nil, size = nil, family = nil, weight = nil, align = nil) {
+    let o = {"op": "text", "x": float(x), "y": float(y), "w": float(w), "h": float(h), "text": str(text)}
+    if color != nil { o["color"] = _hex(color) }
+    if size != nil { o["size"] = float(size) }
+    if family != nil { o["family"] = family }
+    if weight != nil { o["weight"] = weight }
+    if align != nil { o["align"] = align }
+    o
+}
+
+# Rect op helper for Canvas draw functions.
+fn rect_op(x, y, w, h, fill = nil, radius = 0, border_width = 0, border_color = nil) {
+    {"op": "rect", "x": float(x), "y": float(y), "w": float(w), "h": float(h), "fill": _hex(fill),
+     "radius": float(radius), "border_width": float(border_width), "border_color": _hex(border_color)}
+}
+
+# The deepest box at (x, y) whose node (or nearest ancestor) has the handler `field`
+# ("on_mouse", "on_scroll", ...). nil if none.
+fn hit_box(box, x, y, field) {
+    if not box.contains(x, y) or box.node.style.display == "none" { return nil }
+    let i = len(box.children) - 1
+    while i >= 0 {
+        let h = hit_box(box.children[i], x, y, field)
+        if h != nil { return h }
+        i -= 1
+    }
+    let n = box.node
+    let f = match field { "on_mouse" => n.on_mouse, "on_scroll" => n.on_scroll, _ => n.on_click }
+    if f != nil and not n.disabled { box } else { nil }
 }
 
 # The node that should receive a click at (x, y): the deepest box containing the point whose

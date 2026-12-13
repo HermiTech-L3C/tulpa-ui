@@ -9,10 +9,15 @@
 # Children are a list (nil entries are skipped, nested lists are flattened, so `if` expressions
 # and `map` results drop straight in). Event handlers are ordinary Tulpa functions that receive
 # an event dict ({type, x, y, node}).
+#
+# Canvas(draw: |box| [...ops]) paints its own display-list ops inside its box (clipped to it),
+# for content the components don't cover: text editors, charts, games. on_mouse receives
+# mousedown, mousemove (while held) and mouseup with x, y, button, clicks and modifiers, plus
+# `box` ([x, y, w, h] of the node); on_scroll receives wheel events ({dx, dy, x, y, box}).
 
 from "style" import style, Style
 
-const KINDS = ["column", "row", "text", "button", "box", "spacer", "grid"]
+const KINDS = ["column", "row", "text", "button", "box", "spacer", "grid", "canvas"]
 
 struct Node {
     kind: str
@@ -20,6 +25,9 @@ struct Node {
     children: list = []
     text: str? = nil
     on_click: fn? = nil
+    on_mouse: fn? = nil
+    on_scroll: fn? = nil
+    draw: fn? = nil
     disabled: bool = false
     key: any = nil
     invariant self.kind in KINDS
@@ -75,9 +83,16 @@ fn Row(children = [], style = nil, key = nil, on_click = nil) {
 }
 
 # A plain container (column layout unless the style says otherwise).
-fn Box(children = [], style = nil, key = nil, on_click = nil) {
+fn Box(children = [], style = nil, key = nil, on_click = nil, on_mouse = nil, on_scroll = nil) {
     Node("box", style: _with(Style(display: "flex", direction: "column"), style), children: _kids(children),
-         key: key, on_click: on_click)
+         key: key, on_click: on_click, on_mouse: on_mouse, on_scroll: on_scroll)
+}
+
+# A custom-painted area. `draw(box)` returns display-list ops (dicts, see paint.rav) in absolute
+# coordinates; they are clipped to the box. Give it a size with the style (width/height or grow).
+fn Canvas(draw, style = nil, key = nil, on_click = nil, on_mouse = nil, on_scroll = nil) {
+    Node("canvas", style: _with(Style(), style), draw: draw, key: key, on_click: on_click,
+         on_mouse: on_mouse, on_scroll: on_scroll)
 }
 
 # Grid container: columns/rows tracks come from the style (Style(columns: [200, "1fr"])).

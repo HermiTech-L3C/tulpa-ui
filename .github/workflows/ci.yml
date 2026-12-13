@@ -24,6 +24,16 @@ jobs:
           cargo build --release --manifest-path host/Cargo.toml
           mkdir -p tulpa_modules && cp -r ../ui tulpa_modules/tulpa-ui
           TULPA_UI_HOST=$PWD/host/target/release/tulpa-ui-host tulpa test tests/*_test.rav
+      - name: tulpa-edit
+        working-directory: editor
+        run: |
+          mkdir -p tulpa_modules && cp -r ../ui tulpa_modules/tulpa-ui
+          rm -rf /tmp/desktop-pkg && cp -r ../desktop /tmp/desktop-pkg && rm -rf /tmp/desktop-pkg/host/target /tmp/desktop-pkg/tulpa_modules
+          cp -r /tmp/desktop-pkg tulpa_modules/tulpa-ui-desktop
+          tulpa test tests/*_test.rav
+          tulpa run ../ui/tools/check.rav src/*.rav
+          tulpa pkg scan .
+          TULPA_UI_HOST=$PWD/../desktop/host/target/release/tulpa-ui-host tulpa tools/snapshot.rav /tmp/tulpa-edit.png src/editor.rav
 
   host:
     strategy:

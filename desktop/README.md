@@ -16,14 +16,21 @@ fn view() {
 ui.App(view: view, title: "Counter", width: 320, height: 160).run(desktop.Window())
 ```
 
+It reports clicks, mouse drags (`mousedown`/`mousemove`/`mouseup`), the wheel and keys with
+modifiers and typed text, clips Canvas content, draws a monospace face for
+`Style(font_family: "mono")` (DejaVu Sans Mono), sets the window title and reads and writes the
+system clipboard (X11, Wayland, macOS, Windows).
+
 `Snapshot(width:, height:)` renders off-screen with the same rasterizer and metrics and saves
 PNGs (`save_png(path)`): use it in tests, CI and docs. `examples/snapshot.rav` writes one.
 
 ## How it works
 
 `Window.open()` starts `tulpa-ui-host` with `proc::start` and exchanges JSON lines with it:
-frames (`{"op": "frame", "ops": [...]}`), text measurement requests (cached), and events
-(`click`, `resize`, `key`, `close`). The helper is Rust (winit, softbuffer, tiny-skia, fontdue;
+frames (`{"op": "frame", "ops": [...]}`), text measurement requests (cached), title and
+clipboard requests, and events (`click`, `mousedown`, `mousemove`, `mouseup`, `wheel`, `resize`,
+`key`, `close`). A window close is reported, not acted on, so the app can ask about unsaved work
+first. The helper is Rust (winit, softbuffer, tiny-skia, fontdue;
 source in `host/`) and ships prebuilt for each platform under `native/<os>-<arch>/`, so
 installing the package installs only the build for your machine.
 
@@ -36,6 +43,9 @@ Set `TULPA_UI_HOST=/path/to/tulpa-ui-host` to use a helper you built yourself
 inside native code; the helper's full source is in `host/`, and the release builds come from the
 repository's CI.
 
+On Linux the helper loads X11 or Wayland and libxkbcommon at run time (`libxkbcommon-x11-0`
+on Debian/Ubuntu for X11).
+
 ## Platforms
 
 Builds: linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64 (from CI).
@@ -43,5 +53,5 @@ Tulpa Field (Android/iOS) and embedded targets use other backends.
 
 ## License
 
-Apache-2.0. The embedded DejaVu Sans fonts are under the Bitstream Vera license
+Apache-2.0. The embedded DejaVu Sans and DejaVu Sans Mono fonts are under the Bitstream Vera license
 (`host/fonts/LICENSE-DejaVu.txt`).
