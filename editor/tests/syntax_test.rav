@@ -1,0 +1,41 @@
+from "../src/syntax" import tokenize, lang_for, Highlighter
+from "../src/buffer" import Buffer
+
+fn kinds(line, lang = "tulpa", st = 0) { tokenize(line, st, lang)[0].map(|t| [line[t[0]..t[1]], t[2]]) }
+
+define_test!(tulpa_tokens, {
+    let k = kinds("let n = f\"x{y}\" + 0x1F  # done")
+    assert_eq!(k, [["let", "kw"], ["=", "op"], ["f\"x{y}\"", "str"], ["+", "op"], ["0x1F", "num"], ["# done", "comment"]])
+    let m = kinds("define_test!(Foo.go(), MAX)")
+    assert_eq!(m[0], ["define_test!", "macro"])
+    assert_eq!(m[2], ["Foo", "type"])
+    assert_eq!(m[4], ["go", "fn"])
+    assert_eq!(m[8], ["MAX", "const"])
+})
+
+define_test!(block_comments_carry_state, {
+    let r = tokenize("x = 1 /* start", 0, "tulpa")
+    assert_eq!(r[1], 1)
+    let s = tokenize("still */ let", 1, "tulpa")
+    assert_eq!(s[1], 0)
+    assert_eq!(s[0][0], [0, 8, "comment"])
+})
+
+define_test!(languages_by_extension, {
+    assert_eq!(lang_for("a/b.rav"), "tulpa")
+    assert_eq!(lang_for("x.py"), "python")
+    assert_eq!(lang_for("Cargo.toml"), "toml")
+    assert_eq!(lang_for("notes"), "text")
+    assert_eq!(kinds("  \"k\": 1,", "json")[0], ["\"k\"", "key"])
+    assert_eq!(kinds("# Title", "markdown")[0], ["# Title", "key"])
+})
+
+define_test!(highlighter_follows_edits, {
+    let b = Buffer()
+    b.set_text("/* a\nb\n*/ let x")
+    let h = Highlighter(lang: "tulpa")
+    assert_eq!(h.tokens(b, 1), [[0, 1, "comment"]])
+    b.replace([0, 0], [0, 2], "")
+    assert_eq!(h.tokens(b, 1), [])
+    assert_eq!(h.tokens(b, 2)[0], [0, 2, "op"])
+})

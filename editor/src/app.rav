@@ -1,0 +1,44 @@
+# Builds the editor and its tulpa-ui App for command-line arguments (main.rav, tests, tools).
+
+import "tulpa-ui" as ui
+from "editor" import Editor, abs_path, VERSION
+from "view" import view
+
+# Builds an editor for the command-line arguments (also used by the tests).
+fn make_editor(args, width = 1100, height = 720) {
+    let ed = Editor()
+    let app = ui.App(view: || view(ed), title: "Tulpa Edit", width: width, height: height,
+                     on_key: |e| ed.on_key(e), on_close: || ed.request_quit(), on_tick: |now| ed.tick(now))
+    ed.app = app
+    let files = []
+    for a in args {
+        if a == "--version" { print(f"tulpa-edit {VERSION}"); exit(0) }
+        if a == "--help" or a == "-h" {
+            print("usage: tulpa-edit [FILE[:LINE[:COL]] | FOLDER]...")
+            exit(0)
+        }
+        files.push(a)
+    }
+    for a in files {
+        let path = a
+        let line = nil
+        let col = nil
+        let parts = a.split(":")
+        if len(parts) >= 2 and not os::exists(a) {
+            try { line = int(parts[1]); path = parts[0] } catch e { }
+            if len(parts) >= 3 { try { col = int(parts[2]) } catch e { } }
+        }
+        let p = abs_path(path)
+        if os::is_dir(p) { ed.root = p; ed.expanded[p] = true } else { ed.open(p, line, col) }
+    }
+    if len(ed.buffers) == 0 { ed.new_buffer() }
+    if len(files) > 0 and ed.buf().path != nil and ed.root == proc::cwd() and not os::is_dir(abs_path(files[0])) {
+        # a single file opened from elsewhere: show its folder in the explorer
+        let d = ed.buf().path
+        let i = len(d) - 1
+        while i > 0 and d[i] != "/" { i -= 1 }
+        if i > 0 { ed.root = d[0..i]; ed.expanded[ed.root] = true }
+    }
+    [ed, app]
+}
+

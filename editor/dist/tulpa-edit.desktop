@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tulpa Edit
+GenericName=Text Editor
+Comment=Edit code and text; run Tulpa programs
+Exec=tulpa-edit %F
+Icon=accessories-text-editor
+Terminal=false
+Categories=Development;TextEditor;Utility;
+MimeType=text/plain;text/x-tulpa;text/markdown;application/json;text/x-python;text/x-shellscript;
+StartupWMClass=tulpa-ui-host
+Keywords=editor;code;tulpa;rav;

@@ -70,7 +70,24 @@ afternoon in any language and fed over a pipe, a socket or an FFI later.
 | Tulpa Field | Planned: a `tulpa::host` module that paints ops on a Compose/SwiftUI canvas |
 | Embedded framebuffer | Planned: a Tulpa rasterizer for small RGB565 panels, using the same ops |
 
+## Input and custom painting (0.2)
+
+- Events: `click`, `mousedown`/`mousemove`/`mouseup` (the node that receives `mousedown` captures
+  the mouse until `mouseup`), `wheel`, `key` (`key` without modifiers for shortcuts, `text` for
+  typing, `ctrl shift alt meta repeat`), `resize`, `close`. Keys go to one app-level handler;
+  components route them to whatever has focus, which keeps focus a plain piece of state.
+- `Canvas(draw)` is the escape hatch for content that isn't a tree of boxes (a text editor's
+  lines, charts, games): `draw(box)` returns display-list ops, which paint() wraps in
+  `clip`/`unclip` so they can't spill out of the box. Backends that don't clip still draw
+  correctly when content fits.
+- Backends may add `set_title`, `clipboard_get` and `clipboard_set`; the App calls them when
+  present.
+
+`editor/` (Tulpa Edit) is the reference app for these: tabs, find bar and status bar are
+components; the text area, explorer and output panel are Canvases.
+
 ## Known limits
 
-Single-line text (no wrapping), no images, no scrolling containers, no keyboard focus or text
-input yet, and no animations. Each is additive to the display list and event set.
+Single-line text in `Text` (no wrapping), no images, no layout-level scrolling containers
+(scrolling is done in a Canvas), no IME composition, and no animations. Each is additive to the
+display list and event set.

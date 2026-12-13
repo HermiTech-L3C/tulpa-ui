@@ -1,0 +1,5 @@
+#!/bin/sh
+# Launcher for an installed Tulpa Edit: the package folder holds main.rav and tulpa_modules/
+# (tulpa-ui, tulpa-ui-desktop with its native helper). Override with TULPA_EDIT_HOME / TULPA.
+HOME_DIR="${TULPA_EDIT_HOME:-/usr/lib/tulpa-edit}"
+exec "${TULPA:-tulpa}" "$HOME_DIR/main.rav" "$@"

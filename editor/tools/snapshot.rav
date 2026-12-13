@@ -1,0 +1,34 @@
+# Renders the editor off-screen to a PNG (docs, CI, checking a change without a display).
+#   TULPA_UI_HOST=... tulpa tools/snapshot.rav OUT.png [FILE...] [--keys "ctrl+f:text..."]
+import "tulpa-ui" as ui
+import "tulpa-ui-desktop" as desktop
+from "../src/app" import make_editor
+
+let out = ARGS[0]
+let files = ARGS[1..len(ARGS)].filter(|a| not a.starts_with("--"))
+let made = make_editor(files, 1200, 760)
+let ed = made[0]
+let app = made[1]
+let snap = desktop.Snapshot(width: 1200, height: 760, background: "#0b0f15")
+app.backend = snap
+snap.open("t", 1200, 760)
+app.render()
+let script = proc::env("SNAP_SCRIPT", "")
+if script != "" {
+    # steps separated by ";": key:NAME[:mods] | type:TEXT | click:X:Y
+    for step in script.split(";") {
+        let p = step.split(":")
+        match p[0] {
+            "key" => { snap.key(p[1], nil, ctrl: "ctrl" in p, shift: "shift" in p, alt: "alt" in p) },
+            "type" => { snap.type_text(p[1..len(p)].join(":")) },
+            "click" => { snap.mouse("mousedown", float(p[1]), float(p[2])); snap.mouse("mouseup", float(p[1]), float(p[2])) },
+            _ => {},
+        }
+        app.step()
+    }
+}
+ed.caret_on = true
+app.render()
+snap.save_png(out)
+snap.close()
+print(f"wrote {out}")

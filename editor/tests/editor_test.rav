@@ -1,0 +1,177 @@
+# The whole editor driven through tulpa-ui's Recorder backend: keys, mouse, files, overlays.
+import "tulpa-ui" as ui
+from "../src/app" import make_editor
+
+fn tmpdir() {
+    let d = f"/tmp/tulpa-edit-test-{proc::pid()}-{random_hex()}"
+    os::mkdir(d)
+    d
+}
+fn random_hex() { crypto::random_hex(4) }
+
+fn start(args = []) {
+    let made = make_editor(args, 1000, 700)
+    let ed = made[0]
+    let app = made[1]
+    let rec = ui.Recorder(width: 1000, height: 700)
+    app.backend = rec
+    rec.open("t", 1000, 700)
+    app.render()
+    [ed, app, rec]
+}
+
+# queue events with f(rec), then run one step (events are handled, the frame re-rendered)
+fn run(t, f) { f(t[2]); t[1].step() }
+
+define_test!(type_edit_undo_save_and_reopen, {
+    let d = tmpdir()
+    let path = f"{d}/hello.rav"
+    let t = start([path])
+    let ed = t[0]
+    assert_eq!(ed.buf().name, "hello.rav")
+    run(t, |r| { r.type_text("fn main() {"); r.key("Enter") })
+    run(t, |r| { r.type_text("print(\"hi\""); r.key("End"); r.key("ArrowDown"); r.key("End") })
+    # brackets and quotes were paired, so typing the closers stepped over them
+    assert_eq!(ed.buf().text(), "fn main() {\n    print(\"hi\")\n}")
+    assert ed.buf().dirty()
+    run(t, |r| r.key("s", ctrl: true))
+    assert (not ed.buf().dirty())
+    assert_eq!(read_file(path), "fn main() {\n    print(\"hi\")\n}")
+    assert_eq!(t[2].title, "hello.rav — Tulpa Edit")
+    run(t, |r| r.key("z", ctrl: true))
+    assert (ed.buf().dirty())
+    os::remove_tree(d)
+})
+
+define_test!(find_replace_through_the_find_bar, {
+    let d = tmpdir()
+    let path = f"{d}/a.txt"
+    write_file(path, "red green red blue")
+    let t = start([path])
+    let ed = t[0]
+    run(t, |r| { r.key("h", ctrl: true); r.type_text("red") })
+    assert_eq!(ed.buf().sel_text(), "red")
+    assert ("2 matches" in t[2].texts())
+    run(t, |r| { r.key("Tab"); r.type_text("pink"); r.key("Enter", ctrl: true) })
+    assert_eq!(ed.buf().text(), "pink green pink blue")
+    run(t, |r| r.key("Escape"))
+    assert_eq!(ed.find_open, false)
+    os::remove_tree(d)
+})
+
+define_test!(palette_runs_commands, {
+    let t = start()
+    let ed = t[0]
+    run(t, |r| { r.type_text("x = 1"); r.key("p", ctrl: true, shift: true); r.type_text("toggle line comm"); r.key("Enter") })
+    assert_eq!(ed.buf().text(), "# x = 1")
+    assert_eq!(ed.overlay, nil)
+})
+
+define_test!(quick_open_and_goto_line, {
+    let d = tmpdir()
+    os::mkdir(f"{d}/pkg")
+    write_file(f"{d}/pkg/motor_driver.rav", "a\nb\nc\nd\n")
+    write_file(f"{d}/notes.md", "# hi")
+    let t = start([d])
+    let ed = t[0]
+    run(t, |r| { r.key("p", ctrl: true); r.type_text("motdrv"); r.key("Enter") })
+    assert_eq!(ed.buf().name, "motor_driver.rav")
+    run(t, |r| { r.key("g", ctrl: true); r.type_text("3"); r.key("Enter") })
+    assert_eq!(ed.buf().cur, [2, 0])
+    os::remove_tree(d)
+})
+
+define_test!(open_dialog_browses_folders_and_save_as_writes, {
+    let d = tmpdir()
+    os::mkdir(f"{d}/sub")
+    write_file(f"{d}/sub/x.json", "{\"k\": 1}")
+    let t = start([d])
+    let ed = t[0]
+    run(t, |r| { r.key("o", ctrl: true) })
+    ed.overlay.field.set(f"{d}/su")
+    ed.refresh_overlay()
+    run(t, |r| r.key("Enter"))          # enters sub/
+    assert_eq!(ed.overlay.field.text.ends_with("/sub/"), true)
+    run(t, |r| r.key("Enter"))          # opens x.json, the only entry
+    assert_eq!(ed.buf().name, "x.json")
+    assert_eq!(ed.buf().lang, "json")
+    run(t, |r| { r.key("n", ctrl: true); r.type_text("new text"); r.key("s", ctrl: true) })
+    assert_eq!(ed.overlay.kind, "save_as")
+    ed.overlay.field.set(f"{d}/made/new.txt")
+    run(t, |r| r.key("Enter"))
+    assert_eq!(read_file(f"{d}/made/new.txt"), "new text")
+    assert_eq!(ed.buf().lang, "text")
+    os::remove_tree(d)
+})
+
+define_test!(closing_unsaved_work_asks_first, {
+    let t = start()
+    let ed = t[0]
+    run(t, |r| { r.type_text("draft"); r.key("w", ctrl: true) })
+    assert_eq!(ed.overlay.kind, "confirm")
+    run(t, |r| r.key("Escape"))
+    assert_eq!(ed.buf().text(), "draft")
+    # the window's close button: vetoed, then "Quit without saving" ends the app
+    assert_eq!(t[1].dispatch({"type": "close"}), true)
+    assert_eq!(ed.overlay.kind, "confirm")
+    run(t, |r| r.key("q", text: "q"))
+    assert_eq!(t[1].running, false)
+})
+
+define_test!(mouse_click_drag_and_double_click_select, {
+    let d = tmpdir()
+    let path = f"{d}/m.rav"
+    write_file(path, "alpha beta gamma\nsecond line here")
+    let t = start([path])
+    let ed = t[0]
+    let vb = ed.view_box
+    let tx = vb[0] + ed.gutter_w()
+    let y0 = vb[1] + ed.lh / 2
+    run(t, |r| { r.mouse("mousedown", tx + ed.cw * 6.2, y0); r.mouse("mouseup", tx + ed.cw * 6.2, y0) })
+    assert_eq!(ed.buf().cur, [0, 6])
+    run(t, |r| { r.mouse("mousedown", tx + ed.cw * 7, y0, 2); r.mouse("mouseup", tx + ed.cw * 7, y0) })
+    assert_eq!(ed.buf().sel_text(), "beta")
+    run(t, |r| { r.mouse("mousedown", tx, y0); r.mouse("mousemove", tx + ed.cw * 6, y0 + ed.lh); r.mouse("mouseup", tx + ed.cw * 6, y0 + ed.lh) })
+    assert_eq!(ed.buf().sel_text(), "alpha beta gamma\nsecond")
+    run(t, |r| r.scroll(tx, y0, ed.lh))
+    assert_eq!(ed.buf().scroll_top, 1.0)
+    os::remove_tree(d)
+})
+
+define_test!(clipboard_copy_cut_paste, {
+    let t = start()
+    let ed = t[0]
+    run(t, |r| { r.type_text("one two"); r.key("a", ctrl: true); r.key("c", ctrl: true); r.key("End"); r.key("v", ctrl: true) })
+    assert_eq!(ed.buf().text(), "one twoone two")
+    run(t, |r| { r.key("x", ctrl: true) })        # no selection: cuts the line
+    assert_eq!(ed.buf().text(), "")
+    assert_eq!(t[2].clip, "one twoone two\n")
+})
+
+define_test!(run_panel_streams_program_output, {
+    let d = tmpdir()
+    let path = f"{d}/hi.rav"
+    write_file(path, "print(\"from tulpa\")\nprint(1 + 2)\n")
+    let t = start([path])
+    let ed = t[0]
+    run(t, |r| r.key("F5"))
+    let tries = 0
+    while ed.run_proc != nil and tries < 100 { sleep(0.05); ed.tick(millis()); tries += 1 }
+    assert ("from tulpa" in ed.panel_lines)
+    assert ("3" in ed.panel_lines)
+    assert (ed.panel_lines[-1].starts_with("[exited with code 0"))
+    os::remove_tree(d)
+})
+
+define_test!(check_marks_syntax_errors, {
+    let d = tmpdir()
+    let path = f"{d}/bad.rav"
+    write_file(path, "let x = 1\nfn f( {\n")
+    let t = start([path])
+    let ed = t[0]
+    run(t, |r| r.key("F7"))
+    let diags = ed.diags.get(path, [])
+    assert_eq!(len(diags), 1)
+    assert_eq!(diags[0].line, 2)
+    os::remove_tree(d)
+})
