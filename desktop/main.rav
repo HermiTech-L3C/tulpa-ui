@@ -12,7 +12,9 @@
 # Snapshot(width, height) is the same helper without a window: it renders frames off-screen and
 # saves PNGs, for tests, CI and documentation.
 
-const VERSION = "0.1.0"
+import "tulpa-ui" as _ui
+
+const VERSION = "0.2.0"
 
 # The helper's path: $TULPA_UI_HOST (development), else this package's installed native build,
 # else native/<os>-<arch>/ under the current directory (running the package's own tests).
@@ -57,10 +59,10 @@ struct _Host {
     }
 
     fn measure(self, text, size, weight, family) {
-        let k = f"{size}|{weight}|{text}"
+        let k = f"{size}|{weight}|{family}|{text}"
         let hit = self.cache.get(k)
         if hit != nil { return hit }
-        let r = self.request({"op": "measure", "texts": [[text, size, weight]]})
+        let r = self.request({"op": "measure", "texts": [[text, size, weight, family]]})
         let s = r.sizes[0]
         self.cache[k] = s
         s
@@ -78,6 +80,9 @@ struct _Host {
         }
         out.filter(|m| m.get("type") != nil)
     }
+
+    fn clipboard_get(self) { str(self.request({"op": "clipboard_get"}).get("text") or "") }
+    fn clipboard_set(self, t) { self.send({"op": "clipboard_set", "text": str(t)}) }
 
     fn stop(self) {
         if self.proc != nil {
@@ -114,6 +119,9 @@ struct Window {
         evs
     }
     fn close(self) { if self.host != nil { self.host.stop() } }
+    fn set_title(self, t) { self.host.send({"op": "title", "title": str(t)}) }
+    fn clipboard_get(self) { self.host.clipboard_get() }
+    fn clipboard_set(self, t) { self.host.clipboard_set(t) }
 }
 
 # Off-screen rendering with the same rasterizer and font metrics as Window.
@@ -149,5 +157,19 @@ struct Snapshot {
         if not r.ok { error(f"couldn't write {path}: {r.error}") }
         path
     }
+    fn set_title(self, t) { }
+    fn clipboard_get(self) { self.host.clipboard_get() }
+    fn clipboard_set(self, t) { self.host.clipboard_set(t) }
+
+    # Scripted input for tests, the same events the window reports.
     fn click(self, x, y) { self.queue.push({"type": "click", "x": x, "y": y}) }
+    fn mouse(self, type, x, y, clicks = 1, shift = false) {
+        self.queue.push({"type": type, "x": x, "y": y, "button": "left", "clicks": clicks,
+                         "ctrl": false, "shift": shift, "alt": false, "meta": false})
+    }
+    fn scroll(self, x, y, dy, dx = 0) { self.queue.push({"type": "wheel", "x": x, "y": y, "dx": dx, "dy": dy}) }
+    fn key(self, key, text = nil, ctrl = false, shift = false, alt = false, meta = false) {
+        self.queue.push(_ui.key_event(key, text, ctrl, shift, alt, meta))
+    }
+    fn type_text(self, s) { for c in s.chars() { self.queue.push(_ui.key_event(c.lower(), c)) } }
 }

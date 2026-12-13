@@ -1,0 +1,108 @@
+# Canvas painting and clipping, mouse capture, wheel, keys, close veto and ticks.
+from "../main" import App, Recorder, Column, Row, Box, Text, Canvas, Style, state, text_op, rect_op
+
+fn setup(app, w = 300, h = 200) {
+    let rec = Recorder(width: w, height: h)
+    app.backend = rec
+    rec.open(app.title, w, h)
+    app.render()
+    rec
+}
+
+define_test!(canvas_ops_are_clipped_to_its_box_and_inherit_color, {
+    fn view() {
+        Column([
+            Text("top", style: Style(height: 20)),
+            Canvas(|b| [rect_op(b.x, b.y, 10, 10, fill: "#ff0000"), text_op(b.x, b.y, b.w, 16, "hi")],
+                   style: Style(grow: 1, color: "#00ff00"), key: "c"),
+        ])
+    }
+    let app = App(view: view)
+    let rec = setup(app)
+    let ops = rec.last()
+    let i = 0
+    while ops[i].op != "clip" { i += 1 }
+    assert_eq!(ops[i].y, 20.0)
+    assert_eq!(ops[i].h, 180.0)
+    assert_eq!(ops[i + 1].fill, "#ff0000")
+    assert_eq!(ops[i + 2].text, "hi")
+    assert_eq!(ops[i + 2].color, "#00ff00")
+    assert_eq!(ops[i + 2].opacity, 1.0)
+    assert_eq!(ops[i + 3].op, "unclip")
+})
+
+define_test!(mousedown_captures_moves_and_mouseup, {
+    let log = []
+    fn view() {
+        Row([Canvas(|b| [], style: Style(width: 100), key: "a", on_mouse: |e| log.push([e.type, e.node, e.box[0]])),
+             Canvas(|b| [], style: Style(width: 100), key: "b", on_mouse: |e| log.push([e.type, e.node, e.box[0]]))],
+            style: Style(align: "stretch"))
+    }
+    let app = App(view: view)
+    let rec = setup(app)
+    rec.mouse("mousedown", 50, 50)
+    rec.mouse("mousemove", 150, 50)     # dragged over b: still a's
+    rec.mouse("mouseup", 150, 50)
+    rec.mouse("mousemove", 50, 50)      # nothing held: ignored
+    app.step()
+    assert_eq!(log, [["mousedown", "a", 0.0], ["mousemove", "a", 0.0], ["mouseup", "a", 0.0]])
+})
+
+define_test!(wheel_goes_to_the_scrollable_under_the_pointer, {
+    let off = state(0)
+    fn view() {
+        Column([Text("header"), Box([Text(f"offset {off.get()}")], style: Style(grow: 1), key: "list",
+                                    on_scroll: |e| off.update(|v| v + e.dy))])
+    }
+    let app = App(view: view)
+    let rec = setup(app)
+    rec.scroll(10, 100, 48)
+    rec.scroll(10, 5, 48)               # over the header: no handler
+    app.step()
+    assert_eq!(off.get(), 48)
+    assert ("offset 48" in rec.texts())
+})
+
+define_test!(keys_reach_on_key_with_text_and_modifiers, {
+    let typed = []
+    let saves = state(0)
+    fn on_key(e) {
+        if e.ctrl and e.key == "s" { saves.update(|n| n + 1) } elif e.text != nil { typed.push(e.text) }
+    }
+    let app = App(view: || Text(typed.join("")), on_key: on_key)
+    let rec = setup(app)
+    rec.type_text("Hi!")
+    rec.key("s", ctrl: true)
+    app.step()
+    assert_eq!(typed.join(""), "Hi!")
+    assert_eq!(saves.get(), 1)
+    assert_eq!(rec.texts(), ["Hi!"])
+})
+
+define_test!(on_close_can_keep_the_app_open, {
+    let asked = state(0)
+    let app = App(view: || Text("x"), on_close: || { asked.update(|n| n + 1); asked.get() >= 2 })
+    let rec = setup(app)
+    assert_eq!(app.step(), true)        # Recorder's queue is empty: it asks to close, vetoed
+    assert_eq!(app.step(), false)       # second time allowed
+    assert_eq!(asked.get(), 2)
+})
+
+define_test!(on_tick_rerenders_when_it_returns_true, {
+    let n = state(0)
+    let app = App(view: || Text(f"{n.get()}"), on_tick: |now| { n.update(|v| v + 1); true },
+                  on_close: || false)
+    let rec = setup(app)
+    app.step()
+    app.step()
+    assert_eq!(rec.texts(), ["2"])
+})
+
+define_test!(title_and_clipboard_reach_the_backend, {
+    let app = App(view: || Text("x"))
+    let rec = setup(app)
+    app.set_title("doc.rav — Edit")
+    app.set_clipboard("copied")
+    assert_eq!(rec.title, "doc.rav — Edit")
+    assert_eq!(app.clipboard(), "copied")
+})

@@ -41,6 +41,7 @@ the Packages view in .RAV IDE.
 | `Text(text, style:, key:, on_click:)` | One line of text |
 | `Button(label, on_click:, disabled:, style:, key:)` | Clickable label |
 | `Spacer(grow = 1)` | Takes the free space along its parent's main axis |
+| `Canvas(draw, style:, key:, on_click:, on_mouse:, on_scroll:)` | Custom-painted area: `draw(box)` returns display-list ops, clipped to the box (`rect_op`, `text_op` build them) |
 
 Children are a list: `nil` entries are skipped and nested lists are flattened, so
 `if` expressions and `map` results drop straight in. A string child becomes a `Text`.
@@ -50,8 +51,20 @@ Children are a list: `nil` entries are skipped and nested lists are flattened, s
 `{type, x, y, node}` (`node` is the clicked node's `key`). After a handler runs, the app renders
 the view again. A handler that raises is reported (`app.errors`) without stopping the app.
 
-**App.** `App(view:, title:, width:, height:, theme:)` with `run(backend)` (event loop until the
-window closes), `render()` and `step()` for hosts that drive frames themselves.
+**Input.** `on_mouse` (on `Box` and `Canvas`) receives `mousedown`, `mousemove` and `mouseup`
+with `x`, `y`, `button`, `clicks` (2 = double click), the modifiers and `box` (`[x, y, w, h]` of
+the node); the node that got the `mousedown` keeps the mouse until `mouseup`, so drags work.
+`on_scroll` receives `wheel` events (`dx`, `dy` in pixels). Keys go to `App(on_key:)` as
+`{key, text, ctrl, shift, alt, meta, repeat}`: `key` is the key without modifiers (`"s"`,
+`"Enter"`, `"ArrowLeft"`, `"F5"`) for shortcuts, and `text` is what the key types (`nil` for
+shortcuts), for text input.
+
+**App.** `App(view:, title:, width:, height:, theme:, on_key:, on_close:, on_tick:)` with
+`run(backend)` (event loop until the window closes), `render()` and `step()` for hosts that drive
+frames themselves. `on_close()` may return `false` to keep the window open (to ask about unsaved
+work); `on_tick(now_ms)` runs every step and re-renders when it returns `true` (blinking carets,
+timers, polling). `set_title(t)`, `clipboard()`, `set_clipboard(t)` and `quit()` reach the
+backend's window and system clipboard.
 
 ## Styles
 
@@ -99,9 +112,10 @@ Any struct implementing the `Backend` interface (`open size measure present poll
 |---|---|
 | `tulpa-ui-desktop` `Window()` / `Snapshot()` | Native window, or off-screen PNG rendering (separate package) |
 | `to_html(root)` | A standalone HTML page using CSS flexbox and grid |
-| `Recorder()` | Headless: records display lists and plays back scripted clicks (tests) |
+| `Recorder()` | Headless: records display lists and plays back scripted input (`click`, `mouse`, `scroll`, `key`, `type_text`) for tests |
 
-`render_once(root, w, h)` returns the display list (`rect` and `text` dicts) for snapshots.
+`render_once(root, w, h)` returns the display list (`rect`, `text`, `clip` and `unclip` dicts)
+for snapshots.
 Planned backends: Tulpa Field, .RAV IDE live preview and embedded framebuffers; see
 [DESIGN.md](../DESIGN.md).
 

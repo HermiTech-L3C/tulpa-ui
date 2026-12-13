@@ -56,7 +56,7 @@ fn _visible(n) { n.style.display != "none" }
 
 fn _flexdir(n) {
     if n.style.display == "grid" { return "grid" }
-    if n.kind == "text" or n.kind == "spacer" { return "leaf" }
+    if n.kind == "text" or n.kind == "spacer" or n.kind == "canvas" { return "leaf" }
     if n.style.direction == "row" { "row" } else { "column" }
 }
 

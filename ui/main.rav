@@ -6,15 +6,15 @@
 
 from "src/color" import Color, color
 from "src/style" import Style, style, PROPS, ENUMS, suggest, edges
-from "src/node" import Node, Column, Row, Box, Grid, Spacer, Text, Button
+from "src/node" import Node, Column, Row, Box, Grid, Spacer, Text, Button, Canvas
 from "src/state" import State, state
 from "src/layout" import LayoutBox, layout, measure, approx_measure, default_ctx
-from "src/paint" import paint, hit
-from "src/backend" import Backend, Recorder
+from "src/paint" import paint, hit, hit_box, text_op, rect_op
+from "src/backend" import Backend, Recorder, key_event
 from "src/app" import App
 from "src/html" import to_html, css
 
-const VERSION = "0.1.0"
+const VERSION = "0.2.0"
 
 # Lays out and paints a tree once, returning the display list (handy for snapshots and tests).
 fn render_once(root, width = 800, height = 600, ctx = nil, theme = nil) {
