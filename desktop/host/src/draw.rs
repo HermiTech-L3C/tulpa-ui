@@ -1,8 +1,9 @@
-//! Rasterizes tulpa-ui display lists (rect, text, clip and unclip ops) into a tiny-skia pixmap.
+//! Rasterizes tulpa-ui display lists (rect, text, image, clip and unclip ops) into a tiny-skia pixmap.
 
 use fontdue::{Font, FontSettings};
 use serde_json::Value as J;
-use tiny_skia::{Color, FillRule, Mask, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use std::collections::HashMap;
+use tiny_skia::{Color, FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 
 pub struct Fonts {
     regular: Font,
@@ -105,7 +106,7 @@ fn clip_for(pm: &Pixmap, r: (i32, i32, i32, i32)) -> Clip {
     Clip { rect: r, mask }
 }
 
-pub fn render(pm: &mut Pixmap, ops: &[J], fonts: &Fonts, background: Color) {
+pub fn render(pm: &mut Pixmap, ops: &[J], fonts: &Fonts, background: Color, images: &HashMap<String, Pixmap>) {
     pm.fill(background);
     let full = (0, 0, pm.width() as i32, pm.height() as i32);
     // clip ops nest: each clip intersects with the one around it; unclip pops
@@ -171,6 +172,23 @@ pub fn render(pm: &mut Pixmap, ops: &[J], fonts: &Fonts, background: Color) {
                 }
             }
             Some("text") => draw_text(pm, op, fonts, opacity, crect),
+            Some("image") => {
+                let (x, y, w, h) = (f(op, "x"), f(op, "y"), f(op, "w"), f(op, "h"));
+                let Some(img) = op.get("key").and_then(J::as_str).and_then(|k| images.get(k)) else {
+                    continue;
+                };
+                if w <= 0.0 || h <= 0.0 || crect.2 <= crect.0 || crect.3 <= crect.1 {
+                    continue;
+                }
+                let sx = w / img.width() as f32;
+                let sy = h / img.height() as f32;
+                let paint = PixmapPaint {
+                    opacity,
+                    quality: if sx < 1.0 || sy < 1.0 { FilterQuality::Bicubic } else { FilterQuality::Bilinear },
+                    ..PixmapPaint::default()
+                };
+                pm.draw_pixmap(0, 0, img.as_ref(), &paint, Transform::from_row(sx, 0.0, 0.0, sy, x, y), mask);
+            }
             _ => {}
         }
     }
@@ -233,4 +251,45 @@ fn draw_text(pm: &mut Pixmap, op: &J, fonts: &Fonts, opacity: f32, clip: (i32, i
         }
         x += m.advance_width;
     }
+}
+
+/// Base64 (standard or URL-safe alphabet; whitespace and padding ignored) -> bytes.
+pub fn b64_decode(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut n) = (0u32, 0u32);
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => continue,
+        } as u32;
+        acc = (acc << 6) | v;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((acc >> n) as u8);
+        }
+    }
+    out
+}
+
+/// A pixmap from straight-alpha RGBA bytes (w * h * 4 of them), or None.
+pub fn pixmap_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Pixmap> {
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || rgba.len() < (w * h * 4) as usize {
+        return None;
+    }
+    let mut pm = Pixmap::new(w, h)?;
+    let d = pm.data_mut();
+    for i in 0..(w * h) as usize {
+        let a = rgba[i * 4 + 3] as u32;
+        // tiny-skia keeps premultiplied colour
+        d[i * 4] = ((rgba[i * 4] as u32 * a + 127) / 255) as u8;
+        d[i * 4 + 1] = ((rgba[i * 4 + 1] as u32 * a + 127) / 255) as u8;
+        d[i * 4 + 2] = ((rgba[i * 4 + 2] as u32 * a + 127) / 255) as u8;
+        d[i * 4 + 3] = a as u8;
+    }
+    Some(pm)
 }
