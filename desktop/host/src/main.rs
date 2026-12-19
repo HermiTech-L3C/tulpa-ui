@@ -137,20 +137,27 @@ impl Canvas {
                     m.get("w").and_then(J::as_u64).unwrap_or(0) as u32,
                     m.get("h").and_then(J::as_u64).unwrap_or(0) as u32,
                 );
-                let data = draw::b64_decode(m.get("data").and_then(J::as_str).unwrap_or(""));
-                if key.is_empty() {
+                let b64 = m.get("data").and_then(J::as_str).unwrap_or("");
+                // check the size before decoding: at most 4096 x 4096, and data that fits it
+                let want = (w as u64) * (h as u64) * 4;
+                if key.is_empty() || w == 0 || h == 0 || w > 4096 || h > 4096 || (b64.len() as u64) > want / 3 * 4 + 8 {
                     return true;
                 }
-                // at most 256 images; the oldest keys go first
-                if self.images.len() >= 256 && !self.images.contains_key(&key) {
-                    if let Some(k) = self.images.keys().next().cloned() {
-                        self.images.remove(&k);
-                    }
-                }
+                let data = draw::b64_decode(b64);
+                // a picture that doesn't decode leaves the ones already kept alone
                 if let Some(pm) = draw::pixmap_rgba(w, h, &data) {
-                    self.images.insert(key, pm);
-                } else {
+                    // at most 256 images and 256 MiB; other keys make room
+                    let size = |p: &tiny_skia::Pixmap| (p.width() as u64) * (p.height() as u64) * 4;
                     self.images.remove(&key);
+                    let mut total: u64 = self.images.values().map(size).sum();
+                    while !self.images.is_empty() && (self.images.len() >= 256 || total + want > 256 << 20) {
+                        if let Some(k) = self.images.keys().next().cloned() {
+                            if let Some(old) = self.images.remove(&k) {
+                                total -= size(&old);
+                            }
+                        }
+                    }
+                    self.images.insert(key, pm);
                 }
             }
             Some("image_drop") => {

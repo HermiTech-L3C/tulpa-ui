@@ -121,7 +121,7 @@ struct Window {
     fn close(self) { if self.host != nil { self.host.stop() } }
     fn set_title(self, t) { self.host.send({"op": "title", "title": str(t)}) }
     # pixels for image ops with this key: base64 of straight-alpha RGBA, w * h of them
-    fn put_image(self, key, w, h, rgba_b64) { self.host.send({"op": "image", "key": key, "w": w, "h": h, "data": rgba_b64}) }
+    fn put_image(self, key, w, h, rgba_b64) { self.host.send({"op": "image", "key": str(key), "w": w, "h": h, "data": rgba_b64}) }
     fn clipboard_get(self) { self.host.clipboard_get() }
     fn clipboard_set(self, t) { self.host.clipboard_set(t) }
 }
@@ -160,7 +160,7 @@ struct Snapshot {
         path
     }
     fn set_title(self, t) { }
-    fn put_image(self, key, w, h, rgba_b64) { self.host.send({"op": "image", "key": key, "w": w, "h": h, "data": rgba_b64}) }
+    fn put_image(self, key, w, h, rgba_b64) { self.host.send({"op": "image", "key": str(key), "w": w, "h": h, "data": rgba_b64}) }
     fn clipboard_get(self) { self.host.clipboard_get() }
     fn clipboard_set(self, t) { self.host.clipboard_set(t) }
 
