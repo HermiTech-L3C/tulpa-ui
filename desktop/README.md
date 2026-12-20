@@ -27,7 +27,8 @@ PNGs (`save_png(path)`): use it in tests, CI and docs. `examples/snapshot.rav` w
 ## How it works
 
 `Window.open()` starts `tulpa-ui-host` with `proc::start` and exchanges JSON lines with it:
-frames (`{"op": "frame", "ops": [...]}`), text measurement requests (cached), title and
+frames (`{"op": "frame", "ops": [...]}`), pictures for image ops (`put_image`, sent once per
+key as base64 RGBA), text measurement requests (cached), title and
 clipboard requests, and events (`click`, `mousedown`, `mousemove`, `mouseup`, `wheel`, `resize`,
 `key`, `close`). A window close is reported, not acted on, so the app can ask about unsaved work
 first. The helper is Rust (winit, softbuffer, tiny-skia, fontdue;

@@ -83,6 +83,12 @@ fn text_op(x, y, w, h, text, color = nil, size = nil, family = nil, weight = nil
     o
 }
 
+# Image op helper for Canvas draw functions: the picture a backend's put_image gave `key`,
+# scaled into the rectangle. Backends without pictures skip it.
+fn image_op(x, y, w, h, key) {
+    {"op": "image", "x": float(x), "y": float(y), "w": float(w), "h": float(h), "key": str(key)}
+}
+
 # Rect op helper for Canvas draw functions.
 fn rect_op(x, y, w, h, fill = nil, radius = 0, border_width = 0, border_color = nil) {
     {"op": "rect", "x": float(x), "y": float(y), "w": float(w), "h": float(h), "fill": _hex(fill),

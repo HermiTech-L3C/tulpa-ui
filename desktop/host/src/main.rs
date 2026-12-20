@@ -7,6 +7,8 @@
 //!      {"op":"measure","id":7,"texts":[["Hello",14,"normal","mono"],…]}   (family optional)
 //!      {"op":"png","id":8,"path":"out.png"}                    save the last frame
 //!      {"op":"title","title":"…"}                              rename the window
+//!      {"op":"image","key":"k","w":2,"h":1,"data":"<base64 RGBA>"}  keep pixels that
+//!                                       {"op":"image","key":"k","x":…,"y":…,"w":…,"h":…} ops draw
 //!      {"op":"clipboard_set","text":"…"}  {"op":"clipboard_get","id":9}
 //!      {"op":"close"}
 //! out  {"reply":7,"sizes":[[w,h],…]}  {"reply":8,"ok":true}  {"reply":9,"text":"…"}
@@ -73,6 +75,8 @@ struct Canvas {
     background: Color,
     /// device pixels per logical pixel (HiDPI); display lists are in logical pixels
     scale: f64,
+    /// images the image ops draw, by key
+    images: std::collections::HashMap<String, Pixmap>,
 }
 
 impl Canvas {
@@ -84,6 +88,7 @@ impl Canvas {
             last_ops: vec![],
             background: Color::from_rgba8(7, 9, 13, 255),
             scale: 1.0,
+            images: std::collections::HashMap::new(),
         }
     }
 
@@ -96,7 +101,7 @@ impl Canvas {
 
     fn redraw(&mut self) {
         if (self.scale - 1.0).abs() < 1e-6 {
-            draw::render(&mut self.pixmap, &self.last_ops, &self.fonts, self.background);
+            draw::render(&mut self.pixmap, &self.last_ops, &self.fonts, self.background, &self.images);
             return;
         }
         let sc = self.scale;
@@ -113,7 +118,7 @@ impl Canvas {
                 o
             })
             .collect();
-        draw::render(&mut self.pixmap, &scaled, &self.fonts, self.background);
+        draw::render(&mut self.pixmap, &scaled, &self.fonts, self.background, &self.images);
     }
 
     /// Handles a request; returns false on close.
@@ -125,6 +130,40 @@ impl Canvas {
                 }
                 self.last_ops = m.get("ops").and_then(J::as_array).cloned().unwrap_or_default();
                 self.redraw();
+            }
+            Some("image") => {
+                let key = m.get("key").and_then(J::as_str).unwrap_or("").to_string();
+                let (w, h) = (
+                    m.get("w").and_then(J::as_u64).unwrap_or(0) as u32,
+                    m.get("h").and_then(J::as_u64).unwrap_or(0) as u32,
+                );
+                let b64 = m.get("data").and_then(J::as_str).unwrap_or("");
+                // check the size before decoding: at most 4096 x 4096, and data that fits it
+                let want = (w as u64) * (h as u64) * 4;
+                if key.is_empty() || w == 0 || h == 0 || w > 4096 || h > 4096 || (b64.len() as u64) > want / 3 * 4 + 8 {
+                    return true;
+                }
+                let data = draw::b64_decode(b64);
+                // a picture that doesn't decode leaves the ones already kept alone
+                if let Some(pm) = draw::pixmap_rgba(w, h, &data) {
+                    // at most 256 images and 256 MiB; other keys make room
+                    let size = |p: &tiny_skia::Pixmap| (p.width() as u64) * (p.height() as u64) * 4;
+                    self.images.remove(&key);
+                    let mut total: u64 = self.images.values().map(size).sum();
+                    while !self.images.is_empty() && (self.images.len() >= 256 || total + want > 256 << 20) {
+                        if let Some(k) = self.images.keys().next().cloned() {
+                            if let Some(old) = self.images.remove(&k) {
+                                total -= size(&old);
+                            }
+                        }
+                    }
+                    self.images.insert(key, pm);
+                }
+            }
+            Some("image_drop") => {
+                if let Some(k) = m.get("key").and_then(J::as_str) {
+                    self.images.remove(k);
+                }
             }
             Some("measure") => {
                 let sizes: Vec<J> = m

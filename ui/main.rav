@@ -9,7 +9,7 @@ from "src/style" import Style, style, PROPS, ENUMS, suggest, edges
 from "src/node" import Node, Column, Row, Box, Grid, Spacer, Text, Button, Canvas
 from "src/state" import State, state
 from "src/layout" import LayoutBox, layout, measure, approx_measure, default_ctx
-from "src/paint" import paint, hit, hit_box, text_op, rect_op
+from "src/paint" import paint, hit, hit_box, text_op, rect_op, image_op
 from "src/backend" import Backend, Recorder, key_event
 from "src/app" import App
 from "src/html" import to_html, css

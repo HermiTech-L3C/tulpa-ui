@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Images: `Window.put_image(key, w, h, rgba_base64)` and `Snapshot.put_image(...)` hand the host
+  a picture once (straight-alpha RGBA, base64); `{"op": "image", "key": k, "x", "y", "w", "h"}`
+  draw ops (`ui.image_op`) then draw it scaled into that rectangle, under the current clip.
+  The host keeps up to 256 pictures; `{"op": "image_drop", "key": k}` forgets one.
+
 ## 0.2.0
 
 - Input for tulpa-ui 0.2: mouse down/move/up with click counts, wheel, keys with modifiers and
