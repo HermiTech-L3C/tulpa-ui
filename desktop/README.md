@@ -56,5 +56,9 @@ Tulpa Field (Android/iOS) and embedded targets use other backends.
 
 ## License
 
-Apache-2.0. The embedded DejaVu Sans and DejaVu Sans Mono fonts are under the Bitstream Vera license
+Business Source License 1.1 ([LICENSE](LICENSE)), © 2026 HermiTech Holdings LLC: free for personal
+projects, education and research; commercial use, including shipping applications built on it,
+needs a commercial license from HermiTech Holdings LLC; each version becomes Apache 2.0 four years
+after it is published. Versions 0.3.0 and earlier were published under Apache 2.0 and stay
+available under it. The embedded DejaVu Sans and DejaVu Sans Mono fonts are under the Bitstream Vera license
 (`host/fonts/LICENSE-DejaVu.txt`).

@@ -1,9 +1,9 @@
 {
   "name": "tulpa-edit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "tool",
   "description": "Tulpa Edit: a code and text editor written entirely in Tulpa on tulpa-ui, with tabs, undo/redo, find and replace, a command palette, a file explorer, syntax highlighting (Tulpa and a dozen other languages) and one-key running of .rav programs.",
-  "license": "Apache-2.0",
+  "license": "BUSL-1.1",
   "entry": "main.rav",
   "tulpa": ">=3.7",
   "platforms": [

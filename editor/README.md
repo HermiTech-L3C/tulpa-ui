@@ -85,4 +85,8 @@ tulpa-ui-desktop (`proc`, `native`).
 
 ## License
 
-Apache-2.0.
+Business Source License 1.1 ([LICENSE](LICENSE)), © 2026 HermiTech Holdings LLC: free for personal
+projects, education and research; commercial use, including shipping applications built on it,
+needs a commercial license from HermiTech Holdings LLC; each version becomes Apache 2.0 four years
+after it is published. Versions 0.1.0 and earlier were published under Apache 2.0 and stay
+available under it.
