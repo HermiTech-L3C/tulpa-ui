@@ -13,8 +13,11 @@ from "src/paint" import paint, hit, hit_box, text_op, rect_op, image_op
 from "src/backend" import Backend, Recorder, key_event
 from "src/app" import App
 from "src/html" import to_html, css
+from "src/theme" import Theme, dark, light, theme_from, load_theme
+from "src/textbuf" import TextBuffer, Buffer
+from "src/widgets" import button, chip, title_bar, status_bar, divider, tabs, FocusRing, TextField, TextArea, ListView, text_width, index_at, fit_text, wrap_text
 
-const VERSION = "0.2.0"
+const VERSION = "0.3.0"
 
 # Lays out and paints a tree once, returning the display list (handy for snapshots and tests).
 fn render_once(root, width = 800, height = 600, ctx = nil, theme = nil) {

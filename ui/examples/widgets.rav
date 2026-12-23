@@ -1,0 +1,79 @@
+# tulpa-ui's widgets on one screen: a themed title bar with actions, tabs, a ListView, a TextField
+# and a TextArea that take the keyboard in Tab order, chips and a status bar.
+#
+#   tulpa examples/widgets.rav                      (opens a window with tulpa-ui-desktop)
+#   tulpa examples/widgets.rav --png widgets.png    (draws it off-screen)
+#   tulpa examples/widgets.rav --light              (the light theme)
+
+import "tulpa-ui" as ui
+
+let T = if "--light" in ARGS { ui.light() } else { ui.dark() }
+let ring = ui.FocusRing(order: ["search", "notes", "list"], current: "notes")
+let search = ui.TextField(placeholder: "Search fruit")
+let notes = ui.TextArea(placeholder: "Notes")
+notes.set("Tulpa widgets draw from one theme.\nTab moves between the search box, these notes and the list; the list takes the arrow keys.")
+let fruit = ["Apple", "Banana", "Cherry", "Date", "Elderberry", "Fig", "Grape", "Honeydew", "Kiwi", "Lemon", "Mango", "Nectarine"]
+let tab = {"i": 0}
+let status = {"text": "Ready"}
+let list = ui.ListView(row_h: 46, two_line: true, on_select: |i| { status["text"] = f"Selected {list.rows[i].text}" })
+
+fn refresh() {
+    let q = search.text.lower()
+    let rows = []
+    let n = 0
+    for f in fruit {
+        if q == "" or f.lower().contains(q) {
+            let r = {"text": f, "detail": f"{len(f)} letters", "sub": f"#{n + 1}"}
+            if n % 3 == 0 { r["badge"] = "new" }
+            if n % 4 == 1 { r["mark"] = T.accent2 }
+            rows.push(r)
+        }
+        n += 1
+    }
+    list.set_rows(rows)
+}
+search.on_change = |t| refresh()
+refresh()
+
+fn view() {
+    ui.Column([
+        ui.title_bar(T, "Widgets", "tulpa-ui " + ui.VERSION, [ui.button(T, "Clear", |e| { search.clear(); refresh() }),
+                                                         ui.button(T, "Save", |e| { status["text"] = "Saved" }, kind: "primary")]),
+        ui.Row([ui.tabs(T, ["All", "Starred", "Recent"], tab.i, on_select: |i| { tab["i"] = i }), ui.Spacer(),
+                ui.chip(T, f"{len(list.rows)} shown", tone: "accent"), ui.chip(T, "synced", tone: "ok")],
+               style: ui.Style(padding: [8, 16], gap: 8)),
+        ui.Row([
+            ui.Column([search.view(T, ring.has("search"), || ring.set("search"), key: "search"),
+                       list.view(T, "list")], style: ui.Style(width: 300, gap: 8)),
+            ui.Column([notes.view(T, ring.has("notes"), || ring.set("notes"), key: "notes")], style: ui.Style(grow: 1)),
+        ], style: ui.Style(grow: 1, gap: 12, padding: [0, 16, 12, 16], align: "stretch")),
+        ui.status_bar(T, status.text, "Tab: next field"),
+    ], style: ui.Style(background: T.bg))
+}
+
+fn on_key(e) {
+    if ring.key(e) { return }
+    match ring.current {
+        "search" => { search.key(e, app) },
+        "notes" => { notes.key(e, app) },
+        _ => { list.key(e) },
+    }
+}
+
+let app = ui.App(view: view, title: "Widgets", width: 820, height: 520, theme: T.app(), on_key: on_key)
+if "--png" in ARGS {
+    import "tulpa-ui-desktop" as desktop
+    let snap = desktop.Snapshot(width: 820, height: 520)
+    app.backend = snap
+    snap.open("Widgets", 820, 520)
+    list.select(2)
+    search.set("")
+    app.render()
+    let out = ARGS[ARGS.index("--png") + 1]
+    snap.save_png(out)
+    snap.close()
+    print(f"wrote {out}")
+} else {
+    import "tulpa-ui-desktop" as desktop
+    app.run(desktop.Window())
+}

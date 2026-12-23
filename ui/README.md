@@ -63,8 +63,34 @@ shortcuts), for text input.
 `run(backend)` (event loop until the window closes), `render()` and `step()` for hosts that drive
 frames themselves. `on_close()` may return `false` to keep the window open (to ask about unsaved
 work); `on_tick(now_ms)` runs every step and re-renders when it returns `true` (blinking carets,
-timers, polling). `set_title(t)`, `clipboard()`, `set_clipboard(t)` and `quit()` reach the
-backend's window and system clipboard.
+timers, polling). `set_title(t)`, `clipboard()`, `set_clipboard(t)`, `open_url(u)` and `quit()`
+reach the backend's window, system clipboard and link handler.
+
+**Hover, drops and focus.** When the pointer moves with no button held, `app.hover` is the key
+of the deepest keyed node under it (a change re-renders, for hover states) and the pointer takes
+the shape `Style(cursor:)` asks for there (buttons are `pointer`, text inputs `text`).
+`App(on_drop:)` receives files dropped on the window (`{paths, x, y}`), and `App(on_focus:)`
+the window gaining or losing the keyboard (`app.focused`).
+
+## Widgets and themes
+
+Ready-made controls for apps, drawn from a `Theme` so an app restyles by changing one value.
+`examples/widgets.rav` puts them all on one screen (`--png out.png` draws it off-screen,
+`--light` uses the light theme).
+
+| | |
+|---|---|
+| `dark()`, `light()`, `theme_from(palette, name)`, `load_theme(path, id)` | Themes: tokens `bg surface panel field border sel text muted accent accent2 on_accent ok warn error`, derived from six base colours; `load_theme` reads a theme library (`{"default", "themes": [{"id", "name", "palette"}]}`, SephOS's format); `T.app()` is the `App(theme:)` value |
+| `button(T, label, on_click, kind:)` | `normal`, `primary`, `danger` or `ghost` |
+| `chip(T, label, tone:)`, `tabs(T, labels, active, on_select:)`, `divider(T)` | Small labels, a row of tabs, a rule |
+| `title_bar(T, title, sub, actions)`, `status_bar(T, text, right)` | An app's top and bottom bars |
+| `TextField(placeholder:, secret:)` | One line: caret, selection, mouse, clipboard, undo/redo, word moves; `key(e, app)` returns `"change"`, `"move"`, `"submit"` or `nil`; `view(T, focused, on_focus)` |
+| `TextArea(placeholder:, wrap:)` | Many lines on `TextBuffer` (Tulpa Edit's buffer): soft wrap, mouse selection, scrolling, PageUp/PageDown, undo/redo, clipboard |
+| `ListView(rows, row_h:, two_line:)` | Long lists drawn row by row: rows are `{text, sub, detail, mark, badge, bold}`; keys, wheel, click and double click; `on_select(i)`, `on_activate(i)` |
+| `FocusRing(order, current)` | Which widget has the keyboard; `key(e)` moves it with Tab and Shift+Tab |
+| `text_width(text, size)`, `index_at(text, x, size)`, `fit_text(text, w, size)`, `wrap_text(text, w, size)` | Text measured with the current backend's font while a frame is drawn (for Canvas widgets of your own) |
+
+Stateful widgets are structs the app keeps; the view is rebuilt every frame from them.
 
 ## Styles
 
@@ -78,6 +104,7 @@ compose with `a.merge(b)`). Text color is the one value that flows to child text
 | Grid | `columns rows` (tracks: px, `"Nfr"`, `"N%"`, `"auto"`, or a count), `grid_column grid_row` (line, or `[line, span]`) |
 | Color | `color`, `background` (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, names, `[r, g, b, a]`), `opacity` |
 | Typography | `font_size`, `font_weight` (`normal`, `bold`, 100–900), `font_family`, `line_height`, `text_align` (`left center right`) |
+| Interaction | `cursor` (`default pointer text grab grabbing move crosshair wait not-allowed ew-resize ns-resize nwse-resize nesw-resize`): the pointer's shape over the node, on backends that have one |
 
 **Invalid properties fail early.**
 - An unknown property is an error as soon as the `Style` is built, and every value is checked
@@ -112,7 +139,7 @@ Any struct implementing the `Backend` interface (`open size measure present poll
 |---|---|
 | `tulpa-ui-desktop` `Window()` / `Snapshot()` | Native window, or off-screen PNG rendering (separate package) |
 | `to_html(root)` | A standalone HTML page using CSS flexbox and grid |
-| `Recorder()` | Headless: records display lists and plays back scripted input (`click`, `mouse`, `scroll`, `key`, `type_text`) for tests |
+| `Recorder()` | Headless: records display lists and plays back scripted input (`click`, `mouse`, `scroll`, `key`, `type_text`, `hover`, `leave`, `drop`, `focus`, `resize`) for tests; keeps the title, clipboard, cursor and opened links |
 
 `render_once(root, w, h)` returns the display list (`rect`, `text`, `clip` and `unclip` dicts)
 for snapshots.
@@ -125,6 +152,7 @@ Planned backends: Tulpa Field, .RAV IDE live preview and embedded framebuffers; 
 tulpa run examples/counter.rav > counter.html
 tulpa run examples/dashboard.rav
 tulpa run examples/export_html.rav > settings.html
+tulpa examples/widgets.rav                    # needs tulpa-ui-desktop
 tulpa test tests/*_test.rav
 ```
 

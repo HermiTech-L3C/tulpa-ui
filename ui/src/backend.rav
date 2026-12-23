@@ -8,12 +8,14 @@
 #
 # Events are dicts: {type: "click", x, y}, {type: "resize", width, height},
 # {type: "key", key, text, ctrl, shift, alt, meta, repeat}, {type: "mousedown" | "mousemove" |
-# "mouseup", x, y, button, clicks, ...modifiers}, {type: "wheel", x, y, dx, dy}, {type: "close"}.
+# "mouseup", x, y, button, clicks, ...modifiers}, {type: "wheel", x, y, dx, dy}, {type: "close"},
+# {type: "hover", x, y} (pointer moved, no button held), {type: "leave"} (pointer left the window),
+# {type: "drop", paths, x, y} (files dropped), {type: "focus", focused}.
 # poll() returns the events since the last call (possibly none) and may wait up to `timeout`
 # seconds for the first one.
 #
 # Optional extras an App uses when a backend has them: set_title(t), clipboard_get(),
-# clipboard_set(t).
+# clipboard_set(t), set_cursor(name) (a Style cursor value), open_url(url).
 
 interface Backend {
     fn open(self, title, width, height)
@@ -49,9 +51,14 @@ struct Recorder impl Backend {
     }
     fn close(self) { self.closed = true }
 
+    cursor: str = "default"
+    opened_urls: list = []
+
     fn set_title(self, t) { self.title = t }
     fn clipboard_get(self) { self.clip }
     fn clipboard_set(self, t) { self.clip = t }
+    fn set_cursor(self, c) { self.cursor = c }
+    fn open_url(self, u) { self.opened_urls.push(u); true }
 
     # Queue events for the next poll().
     fn click(self, x, y) { self.queue.push({"type": "click", "x": x, "y": y}) }
@@ -61,6 +68,10 @@ struct Recorder impl Backend {
                          "ctrl": false, "shift": shift, "alt": false, "meta": false})
     }
     fn scroll(self, x, y, dy, dx = 0) { self.queue.push({"type": "wheel", "x": x, "y": y, "dx": dx, "dy": dy}) }
+    fn hover(self, x, y) { self.queue.push({"type": "hover", "x": x, "y": y}) }
+    fn leave(self) { self.queue.push({"type": "leave"}) }
+    fn drop(self, paths, x = 0, y = 0) { self.queue.push({"type": "drop", "paths": paths, "x": x, "y": y}) }
+    fn focus(self, focused = true) { self.queue.push({"type": "focus", "focused": focused}) }
     # A key press: key("s", ctrl: true), key("Enter"), key("a", text: "a").
     fn key(self, key, text = nil, ctrl = false, shift = false, alt = false, meta = false) {
         self.queue.push(key_event(key, text, ctrl, shift, alt, meta))

@@ -1,0 +1,106 @@
+# Themes: one set of named colours (tokens) that every widget in widgets.rav draws with, so an
+# app restyles by swapping the theme, not by editing each Style.
+#
+#   let T = ui.dark()                         # or ui.light(), or ui.theme_from({...palette})
+#   ui.button(T, "Save", on_click: ..., kind: "primary")
+#
+# A palette needs only the six base colours (bg, surface, text, muted, accent, accent2); the rest
+# is derived from them. load_theme(path, id) reads a theme library file
+# ({"default": id, "themes": [{"id", "name", "palette": {...}}]}), SephOS's format.
+
+from "color" import color
+
+struct Theme {
+    name: str = "dark"
+    bg: str = "#090c1e"           # window background
+    surface: str = "#141a33"      # raised controls (buttons)
+    panel: str = "#0e1226"        # side bars, title and status bars
+    field: str = "#0a0d1a"        # text inputs
+    border: str = "#243055"
+    sel: str = "#1f2a52"          # selected rows, the selection behind text
+    text: str = "#e6e9ff"
+    muted: str = "#8a90b8"
+    accent: str = "#139ef5"
+    accent2: str = "#8b5cf6"
+    on_accent: str = "#ffffff"    # text on an accent background
+    ok: str = "#7ee2a8"
+    warn: str = "#f2c14e"
+    error: str = "#ff6b6b"
+    radius: num = 7
+    font_size: num = 13
+    mono: str = "mono"
+
+    fn get(self, k, default = nil) {
+        match k {
+            "bg" => self.bg, "surface" => self.surface, "panel" => self.panel, "field" => self.field,
+            "border" => self.border, "sel" => self.sel, "text" => self.text, "muted" => self.muted,
+            "accent" => self.accent, "accent2" => self.accent2, "on_accent" => self.on_accent,
+            "ok" => self.ok, "warn" => self.warn, "error" => self.error,
+            _ => default,
+        }
+    }
+
+    # As App(theme:) wants it: the window background and the default text colour.
+    fn app(self) { {"background": self.bg, "color": self.text} }
+}
+
+fn _mix(a, b, t) {
+    let x = color(a)
+    let y = color(b)
+    let r = int(x.r + (y.r - x.r) * t)
+    let g = int(x.g + (y.g - x.g) * t)
+    let bl = int(x.b + (y.b - x.b) * t)
+    "#" + _h2(r) + _h2(g) + _h2(bl)
+}
+
+fn _h2(n) {
+    let d = "0123456789abcdef"
+    let v = clamp(n, 0, 255)
+    d.chars()[v / 16] + d.chars()[v % 16]
+}
+
+fn _luma(c) {
+    let x = color(c)
+    (0.2126 * x.r + 0.7152 * x.g + 0.0722 * x.b) / 255.0
+}
+
+fn dark() { Theme() }
+
+fn light() {
+    Theme(name: "light", bg: "#f6f7fb", surface: "#ffffff", panel: "#eceef5", field: "#ffffff",
+          border: "#cfd4e2", sel: "#dbe6ff", text: "#141a2e", muted: "#5d6580", accent: "#0b7bd1",
+          accent2: "#7646e0", ok: "#1d9a58", warn: "#b7801a", error: "#d13b3b")
+}
+
+# A theme from a palette dict: the six base colours, anything else overriding a token.
+fn theme_from(p, name = "custom") {
+    let bg = p.get("bg", "#090c1e")
+    let surface = p.get("surface", "#141a33")
+    let text = p.get("text", "#e6e9ff")
+    let is_light = _luma(bg) > 0.5
+    let t = Theme(name: name, bg: bg, surface: surface, text: text, muted: p.get("muted", _mix(text, bg, 0.45)),
+                  accent: p.get("accent", "#139ef5"), accent2: p.get("accent2", "#8b5cf6"),
+                  panel: p.get("panel", _mix(bg, surface, 0.4)),
+                  field: p.get("field", if is_light { "#ffffff" } else { _mix(bg, "#000000", 0.25) }),
+                  border: p.get("border", _mix(surface, text, 0.18)),
+                  sel: p.get("sel", _mix(surface, p.get("accent", "#139ef5"), 0.3)))
+    for k in ["on_accent", "ok", "warn", "error"] {
+        let v = p.get(k, nil)
+        if v != nil {
+            match k { "on_accent" => { t.on_accent = v }, "ok" => { t.ok = v }, "warn" => { t.warn = v }, _ => { t.error = v } }
+        }
+    }
+    t
+}
+
+# The theme `id` (or the library's default) from a theme library file; dark() if it can't be read.
+fn load_theme(path, id = nil) {
+    try {
+        let lib = json::decode(read_file(path))
+        let want = if id == nil or id == "" { lib.get("default", "") } else { id }
+        for t in lib.get("themes", []) {
+            if t.id == want { return theme_from(t.palette, t.get("name", t.id)) }
+        }
+    } catch e { }
+    dark()
+}

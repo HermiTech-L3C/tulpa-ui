@@ -113,7 +113,11 @@ fn Text(text, style = nil, key = nil, on_click = nil) {
 fn Button(label, on_click = nil, style = nil, disabled = false, key = nil) {
     let base = Style(padding: [6, 14], border_radius: 6, border_width: 1, border_color: "#2b394b",
                      background: if disabled { "#151b24" } else { "#1a2230" },
-                     color: if disabled { "#55657a" } else { "#d7e3f0" }, align: "center", justify: "center")
-    Node("button", style: _with(base, style), children: [Text(label, style: Style(color: base.color))],
+                     color: if disabled { "#55657a" } else { "#d7e3f0" }, align: "center", justify: "center",
+                     cursor: if disabled { "not-allowed" } else { "pointer" })
+    let merged = _with(base, style)
+    # the label takes the button's own colour and font, so Style(color:, font_size:) on a Button styles its text
+    Node("button", style: merged, children: [Text(label, style: Style(color: merged.color, font_size: merged.font_size,
+                                                                      font_weight: merged.font_weight, font_family: merged.font_family))],
          text: str(label), on_click: on_click, disabled: disabled, key: key)
 }

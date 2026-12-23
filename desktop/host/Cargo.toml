@@ -1,6 +1,6 @@
 [package]
 name = "tulpa-ui-host"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Native window and rasterizer for the tulpa-ui-desktop Tulpa package (display lists over JSON lines)"
