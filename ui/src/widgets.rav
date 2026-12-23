@@ -55,6 +55,44 @@ fn index_at(text, x, size = 13, family = nil) {
     min(lo, n)
 }
 
+# `text` shortened with "…" to fit `w` pixels (unchanged when it fits).
+fn fit_text(text, w, size = 13, weight = "normal", family = nil) {
+    if w <= 0 { return "" }
+    if text_width(text, size, weight, family) <= w { return text }
+    let ell = "…"
+    let room = w - text_width(ell, size, weight, family)
+    if room <= 0 { return "" }
+    let n = index_at(text, room, size, family)
+    while n > 0 and text_width(text[0..n], size, weight, family) > room { n -= 1 }
+    text[0..n].rstrip() + ell
+}
+
+# `text` broken into lines no wider than `w` pixels, at spaces where it can (newlines kept).
+fn wrap_text(text, w, size = 13, weight = "normal", family = nil) {
+    let out = []
+    for para in str(text).replace("\r", "").split("\n") {
+        if para == "" { out.push(""); continue }
+        let line = ""
+        for word in para.split(" ") {
+            let cand = if line == "" { word } else { line + " " + word }
+            if text_width(cand, size, weight, family) <= w or line == "" {
+                line = cand
+            } else {
+                out.push(line)
+                line = word
+            }
+        }
+        # a single word wider than the line is cut into pieces that fit
+        while text_width(line, size, weight, family) > w and len(line) > 1 {
+            let n = max(1, index_at(line, w, size, family))
+            out.push(line[0..n])
+            line = line[n..len(line)]
+        }
+        out.push(line)
+    }
+    out
+}
+
 # ------------------------------------------------------------------ simple controls
 
 fn button(T, label, on_click = nil, kind = "normal", key = nil, disabled = false) {
@@ -179,7 +217,7 @@ struct TextField {
         self.text = self.text[0..s[0]] + clean + self.text[s[1]..len(self.text)]
         self.cur = s[0] + len(clean)
         self.anchor = nil
-        if self.on_change != nil { self.on_change(self.text) }
+        if self.on_change != nil { (self.on_change)(self.text) }
     }
     fn undo(self) {
         if len(self.undo_stack) == 0 { return false }
@@ -256,7 +294,7 @@ struct TextField {
                 return "change"
             },
             "Enter" => {
-                if self.on_submit != nil { self.on_submit(self.text) }
+                if self.on_submit != nil { (self.on_submit)(self.text) }
                 return "submit"
             },
             _ => {},
@@ -405,7 +443,7 @@ struct TextArea {
         if top + self.line_h > self.scroll + self.height { self.scroll = top + self.line_h - self.height }
     }
 
-    fn _changed(self) { if self.on_change != nil { self.on_change(self.text()) } }
+    fn _changed(self) { if self.on_change != nil { (self.on_change)(self.text()) } }
 
     fn key(self, e, app = nil) {
         let b = self.buf
@@ -551,7 +589,7 @@ struct ListView {
         let top = self.selected * self.row_h
         if top < self.offset { self.offset = top }
         if top + self.row_h > self.offset + self.height { self.offset = top + self.row_h - self.height }
-        if notify and self.on_select != nil { self.on_select(self.selected) }
+        if notify and self.on_select != nil { (self.on_select)(self.selected) }
     }
     fn move(self, d) { self.select((if self.selected < 0 { if d > 0 { -1 } else { len(self.rows) } } else { self.selected }) + d) }
 
@@ -566,7 +604,7 @@ struct ListView {
             "Home" => { self.select(0); return true },
             "End" => { self.select(len(self.rows) - 1); return true },
             "Enter" => {
-                if self.selected >= 0 and self.on_activate != nil { self.on_activate(self.selected) }
+                if self.selected >= 0 and self.on_activate != nil { (self.on_activate)(self.selected) }
                 return true
             },
             _ => {},
@@ -579,7 +617,7 @@ struct ListView {
         let i = int((e.y - e.box[1] + self.offset) / self.row_h)
         if i < 0 or i >= len(self.rows) { return }
         self.select(i)
-        if e.get("clicks", 1) >= 2 and self.on_activate != nil { self.on_activate(i) }
+        if e.get("clicks", 1) >= 2 and self.on_activate != nil { (self.on_activate)(i) }
     }
 
     fn _draw(self, T, b) {
@@ -608,16 +646,16 @@ struct ListView {
             if self.two_line {
                 let half = self.row_h / 2
                 let sw = if sub != "" { text_width(sub, 12) + 8 } else { 0 }
-                ops.push(text_op(tx, y + 4, b.w - (tx - b.x) - 16 - sw, half - 2, r.text, color: T.text, size: 14, weight: weight))
+                ops.push(text_op(tx, y + 4, b.w - (tx - b.x) - 16 - sw, half - 2, fit_text(r.text, b.w - (tx - b.x) - 20 - sw, 14, weight), color: T.text, size: 14, weight: weight))
                 if sub != "" { ops.push(text_op(b.x + b.w - 14 - sw, y + 4, sw, half - 2, sub, color: T.muted, size: 12, align: "right")) }
-                ops.push(text_op(tx, y + half, b.w - (tx - b.x) - 16 - bw, half - 4, detail, color: T.muted, size: 12))
+                ops.push(text_op(tx, y + half, b.w - (tx - b.x) - 16 - bw, half - 4, fit_text(detail, b.w - (tx - b.x) - 22 - bw, 12), color: T.muted, size: 12))
                 if badge != "" {
                     ops.push(rect_op(b.x + b.w - 14 - bw, y + half + 2, bw, 16, fill: nil, radius: 8, border_width: 1, border_color: T.accent))
                     ops.push(text_op(b.x + b.w - 14 - bw, y + half + 2, bw, 16, badge, color: T.accent, size: 11, align: "center"))
                 }
             } else {
                 let sw = if sub != "" { min(b.w * 0.4, text_width(sub, 12) + 8) } else { 0 }
-                ops.push(text_op(tx, y, b.w - (tx - b.x) - 16 - sw - bw, self.row_h, r.text, color: T.text, size: 14, weight: weight))
+                ops.push(text_op(tx, y, b.w - (tx - b.x) - 16 - sw - bw, self.row_h, fit_text(r.text, b.w - (tx - b.x) - 20 - sw - bw, 14, weight), color: T.text, size: 14, weight: weight))
                 if badge != "" {
                     ops.push(text_op(b.x + b.w - 14 - sw - bw, y, bw, self.row_h, badge, color: T.accent, size: 11, align: "center"))
                 }

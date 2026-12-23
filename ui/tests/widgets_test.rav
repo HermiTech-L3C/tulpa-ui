@@ -1,7 +1,7 @@
 # Widgets: themes, TextField, TextArea, ListView, FocusRing, buttons and tabs, hover with cursors,
 # drops and focus events, and text measured with the backend's metrics.
 from "../main" import App, Recorder, Column, Row, Text, Style, dark, light, theme_from, load_theme, button, chip, tabs,
-    title_bar, status_bar, FocusRing, TextField, TextArea, ListView, text_width, index_at, key_event
+    title_bar, status_bar, FocusRing, TextField, TextArea, ListView, text_width, index_at, fit_text, wrap_text, key_event
 
 fn setup(app, w = 400, h = 300) {
     let rec = Recorder(width: w, height: h)
@@ -187,4 +187,16 @@ define_test!(index_at_inverts_text_width, {
     for i in 0..len(s) + 1 {
         assert_eq!(index_at(s, text_width(s[0..i], 13) + 0.5, 13), i)
     }
+})
+
+define_test!(fit_and_wrap_text, {
+    let s = "a fairly long line of text for the test"
+    let f = fit_text(s, 100, 13)
+    assert!(f.ends_with("…"))
+    assert!(text_width(f, 13) <= 100)
+    assert_eq!(fit_text("short", 200, 13), "short")
+    let lines = wrap_text(s, 90, 13)
+    assert!(len(lines) > 2)
+    for l in lines { assert!(text_width(l, 13) <= 90) }
+    assert_eq!(wrap_text("one\n\ntwo", 500).join("|"), "one||two")
 })

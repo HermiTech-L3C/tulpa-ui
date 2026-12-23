@@ -88,7 +88,7 @@ Ready-made controls for apps, drawn from a `Theme` so an app restyles by changin
 | `TextArea(placeholder:, wrap:)` | Many lines on `TextBuffer` (Tulpa Edit's buffer): soft wrap, mouse selection, scrolling, PageUp/PageDown, undo/redo, clipboard |
 | `ListView(rows, row_h:, two_line:)` | Long lists drawn row by row: rows are `{text, sub, detail, mark, badge, bold}`; keys, wheel, click and double click; `on_select(i)`, `on_activate(i)` |
 | `FocusRing(order, current)` | Which widget has the keyboard; `key(e)` moves it with Tab and Shift+Tab |
-| `text_width(text, size)`, `index_at(text, x, size)` | Text measured with the current backend's font while a frame is drawn (for Canvas widgets of your own) |
+| `text_width(text, size)`, `index_at(text, x, size)`, `fit_text(text, w, size)`, `wrap_text(text, w, size)` | Text measured with the current backend's font while a frame is drawn (for Canvas widgets of your own) |
 
 Stateful widgets are structs the app keeps; the view is rebuilt every frame from them.
 

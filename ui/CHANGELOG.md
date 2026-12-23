@@ -10,6 +10,8 @@
 - Themes (`src/theme.rav`): `Theme` tokens, `dark()`, `light()`, `theme_from(palette)` deriving
   the tokens from six base colours, and `load_theme(path, id)` for theme library files.
 - `TextBuffer` (`src/textbuf.rav`): Tulpa Edit's text buffer, shared.
+- `fit_text()` (shortens with an ellipsis to a width) and `wrap_text()` (lines no wider than a width);
+  `ListView` rows fit their space.
 - `text_width()` and `index_at()` measure with the current backend's font while a frame is drawn,
   so Canvas widgets place carets and selections exactly.
 - Hover: `hover` and `leave` events, `App.hover` (the keyed node under the pointer, re-rendering on
