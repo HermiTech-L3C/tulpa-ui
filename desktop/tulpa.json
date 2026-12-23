@@ -1,9 +1,9 @@
 {
   "name": "tulpa-ui-desktop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "kind": "library",
   "description": "Desktop window backend for tulpa-ui: a small native helper rasterizes tulpa-ui display lists and reports input; also renders off-screen PNG snapshots.",
-  "license": "Apache-2.0",
+  "license": "BUSL-1.1",
   "entry": "main.rav",
   "tulpa": ">=3.6",
   "platforms": [

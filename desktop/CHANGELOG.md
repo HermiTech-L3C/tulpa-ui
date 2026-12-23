@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- License: the Business Source License 1.1 (HermiTech Holdings LLC) in place of Apache 2.0, the same model
+  as Tulpa: free for personal projects, education and research; commercial use needs a commercial license;
+  each version becomes Apache 2.0 four years after it is published. 0.3.0 and earlier stay Apache 2.0.
+
 ## 0.3.0
 
 - For tulpa-ui 0.3: `hover` events (the pointer moving with no button held, at most one per

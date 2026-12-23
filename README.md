@@ -8,7 +8,7 @@ Two [Tulpa](https://github.com/LoQiseaking69/Tulpa) registry packages by LoQisea
 | [`tulpa-ui-desktop`](desktop) | Desktop window and off-screen PNG backend (native helper in `desktop/host`) | desktop |
 | [`tulpa-edit`](editor) | Tulpa Edit, a code editor written in Tulpa on the two packages above | desktop |
 
-Design notes: [DESIGN.md](DESIGN.md). License: Apache-2.0.
+Design notes: [DESIGN.md](DESIGN.md). License: Business Source License 1.1 (see [LICENSE](LICENSE)); versions up to 0.3.0 were Apache-2.0.
 
 ```sh
 tulpa pkg add tulpa-ui tulpa-ui-desktop

@@ -1,9 +1,9 @@
 {
   "name": "tulpa-ui",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "kind": "library",
   "description": "Declarative UI components, typed CSS-like styles and a flexbox/grid layout engine in pure Tulpa, with pluggable backends (HTML export and a test recorder included; desktop window in tulpa-ui-desktop).",
-  "license": "Apache-2.0",
+  "license": "BUSL-1.1",
   "entry": "main.rav",
   "tulpa": ">=3.6",
   "platforms": [

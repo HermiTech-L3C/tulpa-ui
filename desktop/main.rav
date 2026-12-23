@@ -14,7 +14,7 @@
 
 import "tulpa-ui" as _ui
 
-const VERSION = "0.3.0"
+const VERSION = "0.3.1"
 
 # Opens a link or file with the platform's handler (xdg-open, open, start); false if none ran.
 fn open_url(url) {
