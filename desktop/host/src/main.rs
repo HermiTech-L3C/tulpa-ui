@@ -10,12 +10,18 @@
 //!      {"op":"image","key":"k","w":2,"h":1,"data":"<base64 RGBA>"}  keep pixels that
 //!                                       {"op":"image","key":"k","x":…,"y":…,"w":…,"h":…} ops draw
 //!      {"op":"clipboard_set","text":"…"}  {"op":"clipboard_get","id":9}
+//!      {"op":"cursor","cursor":"text"}    the pointer's shape (default, pointer, text, grab, grabbing,
+//!                                         move, crosshair, wait, not-allowed, ew/ns/nwse/nesw-resize)
 //!      {"op":"close"}
 //! out  {"reply":7,"sizes":[[w,h],…]}  {"reply":8,"ok":true}  {"reply":9,"text":"…"}
 //!      {"type":"click","x":…,"y":…}  {"type":"resize","width":…,"height":…}
 //!      {"type":"key","key":"a","text":"A","ctrl":false,"shift":true,"alt":false,"meta":false,"repeat":false}
 //!      {"type":"mousedown"|"mousemove"|"mouseup","x":…,"y":…,"button":"left","clicks":1,…modifiers}
 //!      {"type":"wheel","x":…,"y":…,"dx":…,"dy":…}  {"type":"close"}
+//!      {"type":"hover","x":…,"y":…}   the pointer moved with no button held (at most one per frame)
+//!      {"type":"leave"}               the pointer left the window
+//!      {"type":"drop","paths":[…],"x":…,"y":…}   files dropped on the window
+//!      {"type":"focus","focused":true|false}
 //!
 //! `key` is the key without modifiers (a lowercase letter, a digit, or a name such as "Enter",
 //! "ArrowLeft", "Backspace", "F5"); `text` is the text the key types, when it types any, so
@@ -278,6 +284,8 @@ fn window() {
     let mut cursor = (0.0f64, 0.0f64);
     let mut mods = ModifiersState::empty();
     let mut held: Vec<MouseButton> = vec![];
+    let mut hover_pending = false;
+    let mut dropped: Vec<J> = vec![];
     // multi-click detection: (time, position, count)
     let mut last_press: Option<(std::time::Instant, (f64, f64), u32)> = None;
     let mods_json = |m: ModifiersState| {
@@ -303,6 +311,10 @@ fn window() {
                 Event::UserEvent(m) => {
                     if m["op"] == "title" {
                         win.set_title(m["title"].as_str().unwrap_or(""));
+                        return;
+                    }
+                    if m["op"] == "cursor" {
+                        win.set_cursor_icon(cursor_icon(m["cursor"].as_str().unwrap_or("default")));
                         return;
                     }
                     if !canvas.handle(&m) {
@@ -339,7 +351,18 @@ fn window() {
                                 json!({"type": "mousemove", "x": cursor.0, "y": cursor.1, "button": button_name(held[0])}),
                                 mods,
                             ));
+                        } else {
+                            // hover: sent when the pointer settles each loop turn (AboutToWait), not per motion event
+                            hover_pending = true;
                         }
+                    }
+                    WindowEvent::CursorLeft { .. } => {
+                        hover_pending = false;
+                        emit(json!({"type": "leave"}));
+                    }
+                    WindowEvent::HoveredFile(_) => {}
+                    WindowEvent::DroppedFile(path) => {
+                        dropped.push(json!(path.to_string_lossy()));
                     }
                     WindowEvent::MouseInput { state, button, .. } => {
                         let name = button_name(button);
@@ -384,8 +407,11 @@ fn window() {
                         };
                         emit(with_mods(json!({"type": "wheel", "x": cursor.0, "y": cursor.1, "dx": dx, "dy": dy}), mods));
                     }
-                    WindowEvent::Focused(false) => {
-                        held.clear();
+                    WindowEvent::Focused(f) => {
+                        if !f {
+                            held.clear();
+                        }
+                        emit(json!({"type": "focus", "focused": f}));
                     }
                     WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                         let key = match event.key_without_modifiers() {
@@ -433,10 +459,40 @@ fn window() {
                     }
                     _ => {}
                 },
+                Event::AboutToWait => {
+                    // coalesce: one hover and one drop (of every file dropped together) per loop turn
+                    if hover_pending {
+                        hover_pending = false;
+                        emit(json!({"type": "hover", "x": cursor.0, "y": cursor.1}));
+                    }
+                    if !dropped.is_empty() {
+                        emit(json!({"type": "drop", "paths": std::mem::take(&mut dropped), "x": cursor.0, "y": cursor.1}));
+                    }
+                }
                 _ => {}
             }
         })
         .expect("event loop run");
+}
+
+/// A tulpa-ui Style cursor value -> winit's cursor icon.
+fn cursor_icon(name: &str) -> winit::window::CursorIcon {
+    use winit::window::CursorIcon as C;
+    match name {
+        "pointer" => C::Pointer,
+        "text" => C::Text,
+        "grab" => C::Grab,
+        "grabbing" => C::Grabbing,
+        "move" => C::Move,
+        "crosshair" => C::Crosshair,
+        "wait" => C::Wait,
+        "not-allowed" => C::NotAllowed,
+        "ew-resize" => C::EwResize,
+        "ns-resize" => C::NsResize,
+        "nwse-resize" => C::NwseResize,
+        "nesw-resize" => C::NeswResize,
+        _ => C::Default,
+    }
 }
 
 fn main() {

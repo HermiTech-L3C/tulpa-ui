@@ -6,11 +6,28 @@
   "license": "Apache-2.0",
   "entry": "main.rav",
   "tulpa": ">=3.7",
-  "platforms": ["desktop"],
-  "capabilities": ["fs", "proc"],
-  "keywords": ["editor", "text", "code", "ide", "ui", "desktop"],
+  "platforms": [
+    "desktop"
+  ],
+  "capabilities": [
+    "fs",
+    "proc"
+  ],
+  "keywords": [
+    "editor",
+    "text",
+    "code",
+    "ide",
+    "ui",
+    "desktop"
+  ],
   "category": "tools",
-  "authors": ["LoQiseaking69"],
+  "authors": [
+    "LoQiseaking69"
+  ],
   "repository": "https://github.com/HermiTech-L3C/tulpa-ui",
-  "dependencies": {"tulpa-ui": "^0.2", "tulpa-ui-desktop": "^0.2"}
+  "dependencies": {
+    "tulpa-ui": "^0.3",
+    "tulpa-ui-desktop": "^0.3"
+  }
 }

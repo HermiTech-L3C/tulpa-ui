@@ -84,6 +84,7 @@ fn css(n) {
     if s.font_family != nil { add("font-family", _esc(s.font_family)) }
     add("line-height", s.line_height)
     add("text-align", s.text_align)
+    add("cursor", s.cursor)
     d.join(";")
 }
 

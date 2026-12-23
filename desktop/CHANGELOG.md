@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- For tulpa-ui 0.3: `hover` events (the pointer moving with no button held, at most one per
+  event-loop turn), `leave`, `drop` (files dropped on the window, together in one event) and
+  `focus`; a `{"op": "cursor"}` request and `Window.set_cursor(name)` for `Style(cursor:)`.
+- `Window.open_url(u)` and `open_url(u)`: the platform's handler (xdg-open, open, start).
+- `Snapshot` scripts `hover`, `leave`, `drop`, `focus` and `resize`, and keeps the cursor and
+  opened links.
 
 - Images: `Window.put_image(key, w, h, rgba_base64)` and `Snapshot.put_image(...)` hand the host
   a picture once (straight-alpha RGBA, base64); `{"op": "image", "key": k, "x", "y", "w", "h"}`

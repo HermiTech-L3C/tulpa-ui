@@ -1,0 +1,643 @@
+# Widgets: the controls every app was writing for itself, drawn from a Theme (theme.rav).
+#
+#   button(T, "Save", on_click: |e| save(), kind: "primary")      normal | primary | danger | ghost
+#   chip(T, "3 unread", tone: "accent")   title_bar(T, "Mail", sub, actions)   status_bar(T, text)
+#   tabs(T, ["Inbox", "Sent"], active, on_select: |i| ...)        divider(T)
+#
+#   TextField   one line: caret, selection, clipboard, undo, word moves, secret, placeholder
+#   TextArea    many lines on TextBuffer (textbuf.rav, Tulpa Edit's buffer): soft wrap, mouse
+#               selection, scrolling, undo/redo, clipboard
+#   ListView    a long list drawn row by row: keyboard, wheel, click, double click, two-line rows
+#   FocusRing   which widget has the keyboard; Tab and Shift+Tab move it
+#
+# Stateful widgets are structs the app keeps between frames (the view is rebuilt every frame);
+# each has key(e, app) for keyboard events and view(T, ...) to put it in the tree. Text inside
+# Canvases is measured with the backend's real font metrics through text_width(), so carets and
+# selections line up on every backend.
+
+from "node" import Column, Row, Box, Text, Button, Canvas, Spacer
+from "style" import Style
+from "paint" import rect_op, text_op
+from "layout" import approx_measure
+from "textbuf" import TextBuffer, pos_lt, pos_eq, is_word
+
+# ------------------------------------------------------------------ text measurement
+
+# set by App.render for the frame being drawn, so Canvas draw functions measure with the backend
+let _MEASURE = {"fn": nil}
+
+fn set_measure(f) { _MEASURE["fn"] = f }
+
+# Width in pixels of `text` at `size` with the current backend's font (an estimate without one).
+fn text_width(text, size = 13, weight = "normal", family = nil) {
+    if text == "" { return 0.0 }
+    let f = _MEASURE.fn
+    let m = if f == nil { approx_measure(text, size, weight, family) } else { f(text, size, weight, family) }
+    float(m[0])
+}
+
+# The character index in `text` nearest to x pixels from its start.
+fn index_at(text, x, size = 13, family = nil) {
+    if x <= 0 { return 0 }
+    let n = len(text)
+    let lo = 0
+    let hi = n
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if text_width(text[0..mid + 1], size, "normal", family) < x { lo = mid + 1 } else { hi = mid }
+    }
+    # nearer to which edge of that character
+    if lo > 0 and lo <= n {
+        let a = text_width(text[0..lo - 1], size, "normal", family)
+        let b = text_width(text[0..lo], size, "normal", family)
+        if x < (a + b) / 2 { return lo - 1 }
+    }
+    min(lo, n)
+}
+
+# ------------------------------------------------------------------ simple controls
+
+fn button(T, label, on_click = nil, kind = "normal", key = nil, disabled = false) {
+    let bg = match kind { "primary" => T.accent, "danger" => T.error, "ghost" => nil, _ => T.surface }
+    let fg = match kind { "primary" => T.on_accent, "danger" => T.on_accent, _ => T.text }
+    let bd = match kind { "primary" => T.accent, "danger" => T.error, "ghost" => nil, _ => T.border }
+    Button(label, on_click: on_click, key: key, disabled: disabled,
+           style: Style(padding: [5, 12], border_radius: T.radius, border_width: if bd == nil { 0 } else { 1 },
+                        font_size: T.font_size, color: if disabled { T.muted } else { fg },
+                        border_color: bd, background: bg, opacity: if disabled { 0.6 } else { 1.0 }))
+}
+
+# a small rounded label; tone: muted | accent | ok | warn | error
+fn chip(T, label, tone = "muted", key = nil, on_click = nil) {
+    let c = T.get(tone, T.muted)
+    Box([Text(label, style: Style(font_size: 11, color: c))], key: key, on_click: on_click,
+        style: Style(padding: [2, 8], border_radius: 9, border_width: 1, border_color: c, align: "center",
+                     cursor: if on_click != nil { "pointer" } else { nil }))
+}
+
+fn title_bar(T, title, sub = "", actions = []) {
+    Row([
+        Column([
+            Text(title, style: Style(font_size: 18, font_weight: "bold", color: T.text)),
+            if sub != "" { Text(sub, style: Style(font_size: 12, color: T.muted)) } else { nil },
+        ], style: Style(gap: 2)),
+        Spacer(),
+        Row(actions, style: Style(gap: 8, align: "center")),
+    ], style: Style(padding: [12, 16], align: "center", background: T.panel))
+}
+
+fn status_bar(T, text, right = "") {
+    Row([Text(text, style: Style(font_size: 12, color: T.muted)), Spacer(),
+         if right != "" { Text(right, style: Style(font_size: 12, color: T.muted)) } else { nil }],
+        style: Style(padding: [5, 14], background: T.panel, height: 26, align: "center"))
+}
+
+fn divider(T, vertical = false) {
+    if vertical { Box([], style: Style(width: 1, background: T.border)) } else { Box([], style: Style(height: 1, background: T.border)) }
+}
+
+# a row of tabs; `active` is an index, on_select(i)
+fn tabs(T, labels, active, on_select = nil, key = "tabs") {
+    let items = []
+    let i = 0
+    for l in labels {
+        let k = i
+        let on = i == active
+        items.push(Box([Text(l, style: Style(font_size: T.font_size, color: if on { T.text } else { T.muted }))],
+                       key: f"{key}-{i}", on_click: |e| { if on_select != nil { on_select(k) } },
+                       style: Style(padding: [6, 12], border_radius: T.radius, background: if on { T.sel } else { nil },
+                                    cursor: "pointer")))
+        i += 1
+    }
+    Row(items, style: Style(gap: 4))
+}
+
+# ------------------------------------------------------------------ focus
+
+# The widgets that take the keyboard, in Tab order; `current` is the focused one's name.
+struct FocusRing {
+    order: list = []
+    current: str = ""
+
+    fn has(self, name) { self.current == name }
+    fn set(self, name) { self.current = name }
+    fn clear(self) { self.current = "" }
+    fn next(self, back = false) {
+        if len(self.order) == 0 { return }
+        let i = self.order.index(self.current)
+        let n = len(self.order)
+        self.current = self.order[if i < 0 { 0 } else { (i + (if back { n - 1 } else { 1 })) % n }]
+    }
+    # Tab / Shift+Tab move the focus; true when the event was used
+    fn key(self, e) {
+        if e.key == "Tab" and not e.ctrl and not e.alt {
+            self.next(e.shift)
+            return true
+        }
+        false
+    }
+}
+
+# ------------------------------------------------------------------ TextField
+
+# One line of editable text. key(e, app) -> "change" | "move" | "submit" | nil (not used).
+struct TextField {
+    text: str = ""
+    cur: int = 0
+    anchor: int? = nil
+    placeholder: str = ""
+    secret: bool = false
+    size: num = 13
+    scroll: num = 0
+    undo_stack: list = []
+    redo_stack: list = []
+    on_change: fn? = nil
+    on_submit: fn? = nil
+
+    fn set(self, t) {
+        self.text = str(t).replace("\n", " ").replace("\r", "")
+        self.cur = len(self.text)
+        self.anchor = nil
+        self.undo_stack = []
+        self.redo_stack = []
+    }
+    fn clear(self) { self.set("") }
+    fn has_sel(self) { self.anchor != nil and self.anchor != self.cur }
+    fn sel(self) { if self.has_sel() { [min(self.anchor, self.cur), max(self.anchor, self.cur)] } else { [self.cur, self.cur] } }
+    fn sel_text(self) { let s = self.sel(); self.text[s[0]..s[1]] }
+    fn shown(self) { if self.secret { "•".repeat(len(self.text)) } else { self.text } }
+
+    fn _save(self) {
+        self.undo_stack.push([self.text, self.cur])
+        if len(self.undo_stack) > 200 { self.undo_stack.pop(0) }
+        self.redo_stack = []
+    }
+    fn insert(self, t) {
+        self._save()
+        let s = self.sel()
+        let clean = str(t).replace("\r\n", " ").replace("\n", " ").replace("\r", "")
+        self.text = self.text[0..s[0]] + clean + self.text[s[1]..len(self.text)]
+        self.cur = s[0] + len(clean)
+        self.anchor = nil
+        if self.on_change != nil { self.on_change(self.text) }
+    }
+    fn undo(self) {
+        if len(self.undo_stack) == 0 { return false }
+        self.redo_stack.push([self.text, self.cur])
+        let s = self.undo_stack.pop()
+        self.text = s[0]
+        self.cur = s[1]
+        self.anchor = nil
+        true
+    }
+    fn redo(self) {
+        if len(self.redo_stack) == 0 { return false }
+        self.undo_stack.push([self.text, self.cur])
+        let s = self.redo_stack.pop()
+        self.text = s[0]
+        self.cur = s[1]
+        self.anchor = nil
+        true
+    }
+    fn _move(self, to, extend) {
+        if extend { if self.anchor == nil { self.anchor = self.cur } } else { self.anchor = nil }
+        self.cur = clamp(to, 0, len(self.text))
+    }
+    fn _word_left(self) {
+        let cs = self.text.chars()
+        let i = self.cur
+        while i > 0 and not is_word(cs[i - 1]) { i -= 1 }
+        while i > 0 and is_word(cs[i - 1]) { i -= 1 }
+        i
+    }
+    fn _word_right(self) {
+        let cs = self.text.chars()
+        let i = self.cur
+        let n = len(cs)
+        while i < n and not is_word(cs[i]) { i += 1 }
+        while i < n and is_word(cs[i]) { i += 1 }
+        i
+    }
+
+    fn key(self, e, app = nil) {
+        let k = e.key
+        let ctrl = e.ctrl or e.meta
+        if ctrl and k == "a" { self.anchor = 0; self.cur = len(self.text); return "move" }
+        if ctrl and (k == "c" or k == "x") {
+            if self.has_sel() and app != nil and not self.secret { app.set_clipboard(self.sel_text()) }
+            if k == "x" and self.has_sel() and not self.secret { self.insert(""); return "change" }
+            return "move"
+        }
+        if ctrl and k == "v" {
+            if app != nil { self.insert(app.clipboard()) }
+            return "change"
+        }
+        if ctrl and k == "z" { return if (if e.shift { self.redo() } else { self.undo() }) { "change" } else { "move" } }
+        if ctrl and k == "y" { return if self.redo() { "change" } else { "move" } }
+        match k {
+            "ArrowLeft" => { self._move(if ctrl { self._word_left() } else { if self.has_sel() and not e.shift { self.sel()[0] } else { self.cur - 1 } }, e.shift); return "move" },
+            "ArrowRight" => { self._move(if ctrl { self._word_right() } else { if self.has_sel() and not e.shift { self.sel()[1] } else { self.cur + 1 } }, e.shift); return "move" },
+            "Home" => { self._move(0, e.shift); return "move" },
+            "End" => { self._move(len(self.text), e.shift); return "move" },
+            "Backspace" => {
+                if not self.has_sel() {
+                    if self.cur == 0 { return "move" }
+                    self.anchor = if ctrl { self._word_left() } else { self.cur - 1 }
+                }
+                self.insert("")
+                return "change"
+            },
+            "Delete" => {
+                if not self.has_sel() {
+                    if self.cur >= len(self.text) { return "move" }
+                    self.anchor = if ctrl { self._word_right() } else { self.cur + 1 }
+                }
+                self.insert("")
+                return "change"
+            },
+            "Enter" => {
+                if self.on_submit != nil { self.on_submit(self.text) }
+                return "submit"
+            },
+            _ => {},
+        }
+        if e.text != nil and not ctrl and not e.alt {
+            self.insert(e.text)
+            return "change"
+        }
+        nil
+    }
+
+    fn _draw(self, T, b, focused) {
+        let fam = if self.secret { nil } else { nil }
+        let ops = [rect_op(b.x, b.y, b.w, b.h, fill: T.field, radius: T.radius, border_width: 1,
+                           border_color: if focused { T.accent } else { T.border })]
+        let pad = 8.0
+        let inner = b.w - pad * 2
+        let s = self.shown()
+        let cx = text_width(s[0..self.cur], self.size, "normal", fam)
+        if cx - self.scroll > inner - 2 { self.scroll = cx - inner + 2 }
+        if cx - self.scroll < 0 { self.scroll = cx }
+        let x0 = b.x + pad - self.scroll
+        if self.text == "" {
+            ops.push(text_op(b.x + pad, b.y, inner, b.h, self.placeholder, color: T.muted, size: self.size))
+        } else {
+            if focused and self.has_sel() {
+                let sl = self.sel()
+                let a = text_width(s[0..sl[0]], self.size, "normal", fam)
+                let c = text_width(s[0..sl[1]], self.size, "normal", fam)
+                ops.push(rect_op(x0 + a, b.y + 5, c - a, b.h - 10, fill: T.sel))
+            }
+            ops.push(text_op(x0, b.y, text_width(s, self.size, "normal", fam) + 8, b.h, s, color: T.text, size: self.size))
+        }
+        if focused {
+            ops.push(rect_op(x0 + cx - 1, b.y + 6, 2, b.h - 12, fill: T.accent))
+        }
+        ops
+    }
+
+    fn _mouse(self, e, on_focus) {
+        if on_focus != nil and e.type == "mousedown" { on_focus() }
+        let x = e.x - e.box[0] - 8 + self.scroll
+        let i = index_at(self.shown(), x, self.size)
+        if e.type == "mousedown" {
+            if e.get("clicks", 1) >= 2 {
+                self.cur = i
+                self.anchor = self._word_left()
+                self.cur = self._word_right()
+                if e.get("clicks", 1) >= 3 { self.anchor = 0; self.cur = len(self.text) }
+                return
+            }
+            self._move(i, e.get("shift", false))
+        } elif e.type == "mousemove" {
+            if self.anchor == nil { self.anchor = self.cur }
+            self.cur = i
+        }
+    }
+
+    # the field in the tree; `focused` draws the caret, `on_focus` runs on a click. It is 30 px high;
+    # it fills a Column's width, and in a Row give it a width or grow: true.
+    fn view(self, T, focused = false, on_focus = nil, width = nil, key = nil, grow = false) {
+        Canvas(|b| self._draw(T, b, focused), key: key,
+               style: Style(height: 30, min_height: 30, width: width, grow: if grow { 1 } else { 0 }, shrink: 0, cursor: "text"),
+               on_mouse: |e| self._mouse(e, on_focus))
+    }
+}
+
+# ------------------------------------------------------------------ TextArea
+
+# Many lines of text. Soft-wraps at the box width (wrap: false scrolls sideways instead).
+struct TextArea {
+    buf: any = nil
+    placeholder: str = ""
+    size: num = 13
+    line_h: num = 19
+    family: any = nil
+    wrap: bool = true
+    scroll: num = 0
+    width: num = 400
+    height: num = 200
+    rows: list = []                 # [line, start col, end col] per visual row, from the last draw
+    on_change: fn? = nil
+
+    fn init(self) { if self.buf == nil { self.buf = TextBuffer() } }
+    fn text(self) { self.buf.lines.join("\n") }
+    fn set(self, t) {
+        self.buf.set_text(str(t).replace("\r\n", "\n"))
+        self.buf.move_to([0, 0])
+        self.scroll = 0
+    }
+    fn is_empty(self) { len(self.buf.lines) == 1 and self.buf.lines[0] == "" }
+
+    # visual rows for width w: [line, start, end]
+    fn layout_rows(self, w) {
+        let out = []
+        let li = 0
+        for line in self.buf.lines {
+            if not self.wrap or text_width(line, self.size, "normal", self.family) <= w {
+                out.push([li, 0, len(line)])
+            } else {
+                let cs = line.chars()
+                let start = 0
+                while start < len(cs) {
+                    # the most characters that fit, broken after a space when one is in reach
+                    let end = start + max(1, index_at(line[start..len(cs)], w, self.size, self.family))
+                    if end < len(cs) {
+                        let sp = end
+                        while sp > start + 1 and cs[sp - 1] != " " { sp -= 1 }
+                        if sp > start + 1 { end = sp }
+                    } else {
+                        end = len(cs)
+                    }
+                    out.push([li, start, end])
+                    start = end
+                }
+            }
+            li += 1
+        }
+        out
+    }
+
+    fn _row_of(self, p) {
+        let i = 0
+        let best = 0
+        for r in self.rows {
+            if r[0] == p[0] and p[1] >= r[1] and (p[1] < r[2] or (p[1] == r[2] and (i + 1 >= len(self.rows) or self.rows[i + 1][0] != r[0]))) { return i }
+            if r[0] == p[0] { best = i }
+            i += 1
+        }
+        best
+    }
+
+    fn _pos_at(self, x, y) {
+        if len(self.rows) == 0 { return [0, 0] }
+        let ri = clamp(int((y + self.scroll) / self.line_h), 0, len(self.rows) - 1)
+        let r = self.rows[ri]
+        let line = self.buf.lines[r[0]]
+        [r[0], r[1] + index_at(line[r[1]..r[2]], x, self.size, self.family)]
+    }
+
+    fn _ensure_visible(self) {
+        if len(self.rows) == 0 { return }
+        let ri = self._row_of(self.buf.cur)
+        let top = ri * self.line_h
+        if top < self.scroll { self.scroll = top }
+        if top + self.line_h > self.scroll + self.height { self.scroll = top + self.line_h - self.height }
+    }
+
+    fn _changed(self) { if self.on_change != nil { self.on_change(self.text()) } }
+
+    fn key(self, e, app = nil) {
+        let b = self.buf
+        let k = e.key
+        let ctrl = e.ctrl or e.meta
+        let r = nil
+        if ctrl and k == "a" { b.select_all(); r = "move" }
+        elif ctrl and k == "c" { if b.has_sel() and app != nil { app.set_clipboard(b.sel_text()) }; r = "move" }
+        elif ctrl and k == "x" { if b.has_sel() { if app != nil { app.set_clipboard(b.sel_text()) }; b.insert("", "cut"); r = "change" } else { r = "move" } }
+        elif ctrl and k == "v" { if app != nil { b.insert(app.clipboard().replace("\r\n", "\n"), "paste") }; r = "change" }
+        elif ctrl and k == "z" { if e.shift { b.redo() } else { b.undo() }; r = "change" }
+        elif ctrl and k == "y" { b.redo(); r = "change" }
+        elif k == "ArrowLeft" { b.left(e.shift, ctrl); r = "move" }
+        elif k == "ArrowRight" { b.right(e.shift, ctrl); r = "move" }
+        elif k == "ArrowUp" { self._vertical(-1, e.shift); r = "move" }
+        elif k == "ArrowDown" { self._vertical(1, e.shift); r = "move" }
+        elif k == "Home" { if ctrl { b.doc_start(e.shift) } else { b.home(e.shift) }; r = "move" }
+        elif k == "End" { if ctrl { b.doc_end(e.shift) } else { b.end(e.shift) }; r = "move" }
+        elif k == "PageUp" { self._vertical(-max(1, int(self.height / self.line_h) - 1), e.shift); r = "move" }
+        elif k == "PageDown" { self._vertical(max(1, int(self.height / self.line_h) - 1), e.shift); r = "move" }
+        elif k == "Backspace" { b.backspace(ctrl); r = "change" }
+        elif k == "Delete" { b.delete(ctrl); r = "change" }
+        elif k == "Enter" and not ctrl and not e.alt { b.insert("\n", "type"); r = "change" }
+        elif e.text != nil and not ctrl and not e.alt { b.insert(e.text, "type"); r = "change" }
+        if r == "change" { self._changed() }
+        if r != nil { self._ensure_visible() }
+        r
+    }
+
+    # up or down by visual rows, keeping the caret's x
+    fn _vertical(self, d, extend) {
+        if len(self.rows) == 0 { self.buf.vertical(d, extend); return }
+        let ri = self._row_of(self.buf.cur)
+        let r = self.rows[ri]
+        let line = self.buf.lines[r[0]]
+        let x = text_width(line[r[1]..self.buf.cur[1]], self.size, "normal", self.family)
+        let ni = clamp(ri + d, 0, len(self.rows) - 1)
+        let nr = self.rows[ni]
+        let nline = self.buf.lines[nr[0]]
+        self.buf.move_to([nr[0], nr[1] + index_at(nline[nr[1]..nr[2]], x, self.size, self.family)], extend)
+    }
+
+    fn _draw(self, T, b, focused) {
+        let pad = 8.0
+        let w = b.w - pad * 2
+        self.width = w
+        self.height = b.h - pad * 2
+        self.rows = self.layout_rows(w)
+        let maxs = max(0.0, len(self.rows) * self.line_h - self.height)
+        self.scroll = clamp(self.scroll, 0, maxs)
+        let ops = [rect_op(b.x, b.y, b.w, b.h, fill: T.field, radius: T.radius, border_width: 1,
+                           border_color: if focused { T.accent } else { T.border })]
+        if self.is_empty() and self.placeholder != "" {
+            ops.push(text_op(b.x + pad, b.y + pad, w, self.line_h, self.placeholder, color: T.muted, size: self.size))
+        }
+        let sel = if self.buf.has_sel() { self.buf.sel() } else { nil }
+        let ri = 0
+        let y0 = b.y + pad - self.scroll
+        let cur_row = self._row_of(self.buf.cur)
+        for r in self.rows {
+            let y = y0 + ri * self.line_h
+            if y + self.line_h >= b.y and y <= b.y + b.h {
+                let line = self.buf.lines[r[0]]
+                let seg = line[r[1]..r[2]]
+                if sel != nil {
+                    let a = if pos_lt([r[0], r[1]], sel[0]) { if sel[0][0] == r[0] { clamp(sel[0][1], r[1], r[2]) } else { r[2] } } else { r[1] }
+                    let c = if pos_lt(sel[1], [r[0], r[2]]) { if sel[1][0] == r[0] { clamp(sel[1][1], r[1], r[2]) } else { r[1] } } else { r[2] }
+                    if pos_lt(sel[0], [r[0], r[2] + 1]) and pos_lt([r[0], r[1]], sel[1]) and c >= a {
+                        let xa = text_width(line[r[1]..a], self.size, "normal", self.family)
+                        let xc = text_width(line[r[1]..c], self.size, "normal", self.family)
+                        let extra = if c == r[2] and sel[1][0] > r[0] { 5 } else { 0 }
+                        ops.push(rect_op(b.x + pad + xa, y, xc - xa + extra, self.line_h, fill: T.sel))
+                    }
+                }
+                if seg != "" {
+                    ops.push(text_op(b.x + pad, y, text_width(seg, self.size, "normal", self.family) + 8, self.line_h, seg,
+                                     color: T.text, size: self.size, family: self.family))
+                }
+                if focused and ri == cur_row {
+                    let cx = text_width(line[r[1]..clamp(self.buf.cur[1], r[1], r[2])], self.size, "normal", self.family)
+                    ops.push(rect_op(b.x + pad + cx - 1, y + 2, 2, self.line_h - 4, fill: T.accent))
+                }
+            }
+            ri += 1
+        }
+        if maxs > 0 {
+            let th = max(24.0, b.h * b.h / (b.h + maxs))
+            let ty = b.y + (b.h - th) * (self.scroll / maxs)
+            ops.push(rect_op(b.x + b.w - 5, ty, 3, th, fill: T.border, radius: 2))
+        }
+        ops
+    }
+
+    fn _mouse(self, e, on_focus) {
+        if on_focus != nil and e.type == "mousedown" { on_focus() }
+        let p = self._pos_at(e.x - e.box[0] - 8, e.y - e.box[1] - 8)
+        if e.type == "mousedown" {
+            let clicks = e.get("clicks", 1)
+            if clicks == 2 { self.buf.select_word(p); return }
+            if clicks >= 3 { self.buf.select_line(p[0]); return }
+            self.buf.move_to(p, e.get("shift", false))
+        } elif e.type == "mousemove" {
+            if self.buf.anchor == nil { self.buf.anchor = self.buf.cur }
+            self.buf.cur = self.buf.clamp_pos(p)
+        }
+    }
+
+    fn view(self, T, focused = false, on_focus = nil, key = nil, height = nil) {
+        Canvas(|b| self._draw(T, b, focused), key: key,
+               style: Style(grow: if height == nil { 1 } else { 0 }, height: height, min_height: 60, cursor: "text"),
+               on_mouse: |e| self._mouse(e, on_focus),
+               on_scroll: |e| { self.scroll = max(0, self.scroll + e.dy) })
+    }
+}
+
+# ------------------------------------------------------------------ ListView
+
+# Rows are dicts: {text, sub (right-aligned or on a second line), detail (second line), mark
+# (a colour square), badge (a short label), bold}. on_select(i), on_activate(i).
+struct ListView {
+    rows: list = []
+    selected: int = -1
+    offset: num = 0
+    row_h: num = 34
+    height: num = 400
+    two_line: bool = false
+    empty: str = "Nothing here"
+    on_select: fn? = nil
+    on_activate: fn? = nil
+
+    fn set_rows(self, rows) {
+        self.rows = rows
+        if self.selected >= len(rows) { self.selected = len(rows) - 1 }
+        self._clamp()
+    }
+    fn _clamp(self) {
+        let maxo = max(0.0, len(self.rows) * self.row_h - self.height)
+        self.offset = clamp(self.offset, 0, maxo)
+    }
+    fn select(self, i, notify = true) {
+        if len(self.rows) == 0 { self.selected = -1; return }
+        self.selected = clamp(i, 0, len(self.rows) - 1)
+        let top = self.selected * self.row_h
+        if top < self.offset { self.offset = top }
+        if top + self.row_h > self.offset + self.height { self.offset = top + self.row_h - self.height }
+        if notify and self.on_select != nil { self.on_select(self.selected) }
+    }
+    fn move(self, d) { self.select((if self.selected < 0 { if d > 0 { -1 } else { len(self.rows) } } else { self.selected }) + d) }
+
+    # ArrowUp/Down, PageUp/Down, Home/End, Enter; true when used
+    fn key(self, e) {
+        let page = max(1, int(self.height / self.row_h) - 1)
+        match e.key {
+            "ArrowDown" => { self.move(1); return true },
+            "ArrowUp" => { self.move(-1); return true },
+            "PageDown" => { self.move(page); return true },
+            "PageUp" => { self.move(-page); return true },
+            "Home" => { self.select(0); return true },
+            "End" => { self.select(len(self.rows) - 1); return true },
+            "Enter" => {
+                if self.selected >= 0 and self.on_activate != nil { self.on_activate(self.selected) }
+                return true
+            },
+            _ => {},
+        }
+        false
+    }
+
+    fn _mouse(self, e) {
+        if e.type != "mousedown" { return }
+        let i = int((e.y - e.box[1] + self.offset) / self.row_h)
+        if i < 0 or i >= len(self.rows) { return }
+        self.select(i)
+        if e.get("clicks", 1) >= 2 and self.on_activate != nil { self.on_activate(i) }
+    }
+
+    fn _draw(self, T, b) {
+        self.height = b.h
+        self._clamp()
+        let ops = []
+        let i = max(0, int(self.offset / self.row_h))
+        while i < len(self.rows) {
+            let y = b.y + i * self.row_h - self.offset
+            if y > b.y + b.h { break }
+            let r = self.rows[i]
+            if i == self.selected {
+                ops.push(rect_op(b.x + 6, y + 2, b.w - 12, self.row_h - 4, fill: T.sel, radius: T.radius))
+            }
+            let tx = b.x + 14
+            let mark = r.get("mark", nil)
+            if mark != nil {
+                ops.push(rect_op(b.x + 12, y + self.row_h / 2 - 4, 8, 8, fill: mark, radius: 4))
+                tx = b.x + 28
+            }
+            let badge = r.get("badge", "")
+            let bw = if badge != "" { text_width(badge, 11) + 14 } else { 0 }
+            let weight = if r.get("bold", false) { "bold" } else { "normal" }
+            let sub = r.get("sub", "")
+            let detail = r.get("detail", "")
+            if self.two_line {
+                let half = self.row_h / 2
+                let sw = if sub != "" { text_width(sub, 12) + 8 } else { 0 }
+                ops.push(text_op(tx, y + 4, b.w - (tx - b.x) - 16 - sw, half - 2, r.text, color: T.text, size: 14, weight: weight))
+                if sub != "" { ops.push(text_op(b.x + b.w - 14 - sw, y + 4, sw, half - 2, sub, color: T.muted, size: 12, align: "right")) }
+                ops.push(text_op(tx, y + half, b.w - (tx - b.x) - 16 - bw, half - 4, detail, color: T.muted, size: 12))
+                if badge != "" {
+                    ops.push(rect_op(b.x + b.w - 14 - bw, y + half + 2, bw, 16, fill: nil, radius: 8, border_width: 1, border_color: T.accent))
+                    ops.push(text_op(b.x + b.w - 14 - bw, y + half + 2, bw, 16, badge, color: T.accent, size: 11, align: "center"))
+                }
+            } else {
+                let sw = if sub != "" { min(b.w * 0.4, text_width(sub, 12) + 8) } else { 0 }
+                ops.push(text_op(tx, y, b.w - (tx - b.x) - 16 - sw - bw, self.row_h, r.text, color: T.text, size: 14, weight: weight))
+                if badge != "" {
+                    ops.push(text_op(b.x + b.w - 14 - sw - bw, y, bw, self.row_h, badge, color: T.accent, size: 11, align: "center"))
+                }
+                if sub != "" { ops.push(text_op(b.x + b.w - 14 - sw, y, sw, self.row_h, sub, color: T.muted, size: 12, align: "right")) }
+            }
+            i += 1
+        }
+        if len(self.rows) == 0 {
+            ops.push(text_op(b.x, b.y + 20, b.w, 30, self.empty, color: T.muted, size: 13, align: "center"))
+        }
+        let maxo = len(self.rows) * self.row_h - b.h
+        if maxo > 0 {
+            let th = max(24.0, b.h * b.h / (b.h + maxo))
+            ops.push(rect_op(b.x + b.w - 5, b.y + (b.h - th) * (self.offset / maxo), 3, th, fill: T.border, radius: 2))
+        }
+        ops
+    }
+
+    fn view(self, T, key = "list") {
+        Canvas(|b| self._draw(T, b), key: key, style: Style(grow: 1),
+               on_mouse: |e| self._mouse(e), on_scroll: |e| { self.offset += e.dy; self._clamp() })
+    }
+}

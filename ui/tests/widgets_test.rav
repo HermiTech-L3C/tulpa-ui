@@ -1,0 +1,190 @@
+# Widgets: themes, TextField, TextArea, ListView, FocusRing, buttons and tabs, hover with cursors,
+# drops and focus events, and text measured with the backend's metrics.
+from "../main" import App, Recorder, Column, Row, Text, Style, dark, light, theme_from, load_theme, button, chip, tabs,
+    title_bar, status_bar, FocusRing, TextField, TextArea, ListView, text_width, index_at, key_event
+
+fn setup(app, w = 400, h = 300) {
+    let rec = Recorder(width: w, height: h)
+    app.backend = rec
+    rec.open(app.title, w, h)
+    app.render()
+    rec
+}
+
+fn k(key, text = nil, ctrl = false, shift = false) { key_event(key, text, ctrl, shift) }
+
+define_test!(themes_derive_tokens_from_a_palette, {
+    let t = theme_from({"bg": "#101010", "surface": "#202020", "text": "#f0f0f0", "accent": "#ff8800"}, "mine")
+    assert_eq!(t.name, "mine")
+    assert_eq!(t.accent, "#ff8800")
+    assert!(t.muted != t.text)
+    assert!(light().bg != dark().bg)
+    assert_eq!(dark().get("accent"), dark().accent)
+    let lib = "/tmp/tulpa-ui-themes-test.json"
+    write_file(lib, json::encode({"default": "b", "themes": [{"id": "a", "name": "A", "palette": {"bg": "#000000", "surface": "#111111", "text": "#ffffff"}},
+                                                           {"id": "b", "name": "B", "palette": {"bg": "#ffffff", "surface": "#eeeeee", "text": "#000000", "accent": "#123456"}}]}))
+    assert_eq!(load_theme(lib).name, "B")
+    assert_eq!(load_theme(lib, "a").name, "A")
+    assert_eq!(load_theme("/nonexistent").name, "dark")
+})
+
+define_test!(text_field_edits_selects_and_undoes, {
+    let f = TextField()
+    for c in "hello world".chars() { f.key(k(c, c)) }
+    assert_eq!(f.text, "hello world")
+    assert_eq!(f.key(k("Backspace", nil, true)), "change")
+    assert_eq!(f.text, "hello ")
+    f.key(k("z", nil, true))
+    assert_eq!(f.text, "hello world")
+    f.key(k("Home"))
+    f.key(k("ArrowRight", nil, true, true))
+    assert_eq!(f.sel_text(), "hello")
+    f.key(k("x", "X"))
+    assert_eq!(f.text, "X world")
+    let submitted = {"v": ""}
+    f.on_submit = |t| { submitted["v"] = t }
+    assert_eq!(f.key(k("Enter")), "submit")
+    assert_eq!(submitted.v, "X world")
+    let s = TextField(secret: true)
+    s.set("pw")
+    assert_eq!(s.shown(), "••")
+})
+
+define_test!(text_field_uses_the_clipboard_and_the_mouse, {
+    let f = TextField()
+    f.set("copy me")
+    let focus = {"on": false}
+    let app = App(view: || Column([f.view(dark(), focus.on, || { focus["on"] = true }, key: "f")]))
+    let rec = setup(app)
+    f.key(k("a", nil, true), app)
+    f.key(k("c", nil, true), app)
+    assert_eq!(rec.clip, "copy me")
+    f.set("")
+    f.key(k("v", nil, true), app)
+    assert_eq!(f.text, "copy me")
+    # clicking places the caret (and focuses); the Recorder's metrics are approx_measure's
+    rec.mouse("mousedown", 8 + text_width("copy", 13) + 1, 15)
+    rec.mouse("mouseup", 8 + text_width("copy", 13) + 1, 15)
+    app.step()
+    assert!(focus.on)
+    assert_eq!(f.cur, 4)
+    # its caret is drawn when focused
+    app.render()
+    assert!(rec.last().any(|o| o.op == "rect" and o.w == 2.0))
+})
+
+define_test!(text_area_wraps_moves_and_undoes, {
+    let a = TextArea()
+    a.set("one two three four five six seven eight nine ten")
+    let app = App(view: || Column([Column([a.view(dark(), true, key: "a")], style: Style(width: 160, height: 200))]))
+    let rec = setup(app)
+    assert!(len(a.rows) > 1)
+    a.key(k("End", nil, true))
+    a.key(k("Enter"))
+    for c in "eleven".chars() { a.key(k(c, c)) }
+    assert!(a.text().ends_with("ten\neleven"))
+    a.key(k("z", nil, true))
+    assert!(not a.text().contains("eleven"))
+    a.key(k("Home", nil, true))
+    a.key(k("ArrowDown"))
+    assert!(a.buf.cur[1] > 0 or a.buf.cur[0] > 0)
+    a.key(k("a", nil, true))
+    a.key(k("c", nil, true), app)
+    assert!(rec.clip.starts_with("one two"))
+})
+
+define_test!(list_view_selects_by_key_mouse_and_wheel, {
+    let rows = []
+    for i in 0..50 { rows.push({"text": f"row {i}", "sub": "x"}) }
+    let picked = {"sel": -1, "act": -1}
+    let l = ListView(rows: rows, row_h: 30, on_select: |i| { picked["sel"] = i }, on_activate: |i| { picked["act"] = i })
+    let app = App(view: || Column([l.view(dark(), "l")], style: Style(height: 300)))
+    let rec = setup(app)
+    assert!(l.key(k("ArrowDown")))
+    assert_eq!(picked.sel, 0)
+    l.key(k("End"))
+    assert_eq!(l.selected, 49)
+    assert!(l.offset > 0)
+    l.key(k("Home"))
+    assert_eq!(l.offset, 0.0)
+    rec.mouse("mousedown", 50, 75, 2)
+    app.step()
+    assert_eq!(picked.sel, 2)
+    assert_eq!(picked.act, 2)
+    rec.scroll(50, 50, 120)
+    app.step()
+    assert_eq!(l.offset, 120.0)
+    app.render()
+    assert!(rec.texts().contains("row 4"))
+})
+
+define_test!(focus_ring_cycles_with_tab, {
+    let r = FocusRing(order: ["a", "b", "c"], current: "a")
+    assert!(r.key(k("Tab")))
+    assert_eq!(r.current, "b")
+    r.key(k("Tab", nil, false, true))
+    assert_eq!(r.current, "a")
+    r.key(k("Tab", nil, false, true))
+    assert_eq!(r.current, "c")
+    assert!(not r.key(k("x", "x")))
+})
+
+define_test!(controls_render_with_the_theme, {
+    let T = dark()
+    let hit = {"n": 0}
+    let app = App(view: || Column([
+        title_bar(T, "Title", "sub", [button(T, "Go", |e| { hit["n"] += 1 }, kind: "primary", key: "go")]),
+        tabs(T, ["One", "Two"], 1, key: "t"),
+        chip(T, "3 new", tone: "accent"),
+        status_bar(T, "ready", "right side"),
+    ]))
+    let rec = setup(app)
+    let t = rec.texts()
+    for want in ["Title", "sub", "Go", "One", "Two", "3 new", "ready", "right side"] { assert!(t.contains(want)) }
+    assert!(rec.last().any(|o| o.op == "rect" and o.fill == T.accent))
+    let b = app.boxes.find("go")
+    rec.click(b.x + 2, b.y + 2)
+    app.step()
+    assert_eq!(hit.n, 1)
+})
+
+define_test!(hover_sets_the_cursor_and_the_hovered_key, {
+    let f = TextField()
+    let T = dark()
+    let app = App(view: || Column([button(T, "B", key: "b"), f.view(T, key: "f")]))
+    let rec = setup(app)
+    let b = app.boxes.find("b")
+    rec.hover(b.x + 2, b.y + 2)
+    app.step()
+    assert_eq!(app.hover, "b")
+    assert_eq!(rec.cursor, "pointer")
+    let fb = app.boxes.find("f")
+    rec.hover(fb.x + 5, fb.y + 5)
+    app.step()
+    assert_eq!(app.hover, "f")
+    assert_eq!(rec.cursor, "text")
+    rec.leave()
+    app.step()
+    assert_eq!(app.hover, nil)
+})
+
+define_test!(drops_and_focus_reach_the_app, {
+    let got = {"paths": [], "focus": true}
+    let app = App(view: || Text("x"), on_drop: |e| { got["paths"] = e.paths }, on_focus: |f| { got["focus"] = f })
+    let rec = setup(app)
+    rec.drop(["/tmp/a.txt", "/tmp/b.png"], 10, 10)
+    rec.focus(false)
+    app.step()
+    assert_eq!(len(got.paths), 2)
+    assert_eq!(got.focus, false)
+    assert_eq!(app.focused, false)
+    assert!(app.open_url("https://example.test"))
+    assert_eq!(rec.opened_urls[0], "https://example.test")
+})
+
+define_test!(index_at_inverts_text_width, {
+    let s = "measure me"
+    for i in 0..len(s) + 1 {
+        assert_eq!(index_at(s, text_width(s[0..i], 13) + 0.5, 13), i)
+    }
+})

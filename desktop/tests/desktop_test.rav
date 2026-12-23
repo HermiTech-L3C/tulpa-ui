@@ -76,3 +76,31 @@ define_test!(canvas_is_clipped_in_the_rasterizer, {
     assert_eq!(snap.save_png(path), path)
     snap.close()
 })
+
+define_test!(widgets_hover_cursor_and_drop_through_the_helper, {
+    let T = ui.dark()
+    let f = ui.TextField(placeholder: "type here")
+    let dropped = {"paths": []}
+    let snap = desktop.Snapshot(width: 320, height: 160)
+    let app = ui.App(view: || ui.Column([ui.button(T, "Go", key: "go", kind: "primary"), f.view(T, true, key: "f")], style: ui.Style(padding: 12, gap: 8)),
+                     width: 320, height: 160, theme: T.app(), on_drop: |e| { dropped["paths"] = e.paths })
+    app.backend = snap
+    snap.open("t", 320, 160)
+    app.render()
+    let fb = app.boxes.find("f")
+    snap.hover(fb.x + 10, fb.y + 10)
+    snap.drop(["/tmp/one.txt"], 20, 20)
+    app.step()
+    assert_eq!(app.hover, "f")
+    assert_eq!(snap.cursor, "text")
+    assert_eq!(dropped.paths[0], "/tmp/one.txt")
+    # typing goes through the real font's metrics: the caret sits after the measured text
+    for c in "Hi".chars() { f.key(ui.key_event(c.lower(), c), app) }
+    app.render()
+    let caret = snap.measure("Hi", 13, "normal", nil)[0]
+    assert (ui.text_width("Hi", 13) == caret)
+    let path = f"/tmp/tulpa-ui-desktop-widgets-{proc::pid()}.png"
+    snap.save_png(path)
+    assert (os::is_file(path))
+    snap.close()
+})

@@ -29,6 +29,8 @@ const PROPS = {
     # typography
     "font_size": "number", "font_weight": "weight", "font_family": "string", "line_height": "number",
     "text_align": "enum",
+    # interaction
+    "cursor": "enum",
 }
 
 const ENUMS = {
@@ -38,6 +40,8 @@ const ENUMS = {
     "align": ["start", "end", "center", "stretch"],
     "align_self": ["auto", "start", "end", "center", "stretch"],
     "text_align": ["left", "center", "right"],
+    "cursor": ["default", "pointer", "text", "grab", "grabbing", "move", "crosshair", "wait", "not-allowed",
+               "ew-resize", "ns-resize", "nwse-resize", "nesw-resize"],
 }
 
 # Levenshtein distance, for "did you mean"
@@ -178,6 +182,7 @@ struct Style {
     font_family: any = nil
     line_height: any = nil
     text_align: any = nil
+    cursor: any = nil
 
     fn init(self) {
         for name in PROPS.keys() { _check(name, self.get(name)) }
@@ -222,7 +227,7 @@ fn _field(s, name) {
         "rows" => s.rows, "grid_column" => s.grid_column, "grid_row" => s.grid_row, "color" => s.color,
         "background" => s.background, "opacity" => s.opacity, "font_size" => s.font_size,
         "font_weight" => s.font_weight, "font_family" => s.font_family, "line_height" => s.line_height,
-        "text_align" => s.text_align,
+        "text_align" => s.text_align, "cursor" => s.cursor,
         _ => nil,
     }
 }
@@ -249,7 +254,8 @@ fn _build(d) {
           columns: d.get("columns"), rows: d.get("rows"), grid_column: d.get("grid_column"),
           grid_row: d.get("grid_row"), color: d.get("color"), background: d.get("background"),
           opacity: d.get("opacity"), font_size: d.get("font_size"), font_weight: d.get("font_weight"),
-          font_family: d.get("font_family"), line_height: d.get("line_height"), text_align: d.get("text_align"))
+          font_family: d.get("font_family"), line_height: d.get("line_height"), text_align: d.get("text_align"),
+          cursor: d.get("cursor"))
 }
 
 # [top, right, bottom, left] in pixels for an edges value.

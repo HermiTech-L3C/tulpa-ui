@@ -16,10 +16,43 @@
 #   key                    App.on_key ({key, text, ctrl, shift, alt, meta, repeat}); `text` is
 #                          what the key types (nil for shortcuts and keys that type nothing)
 #   close                  App.on_close() may return false to keep the window open
+#   hover                  the pointer moved with no button held: App.hover is the key of the
+#                          deepest keyed node under it, App.hover_at its position; a change re-renders
+#                          (hover states), and the backend's pointer follows Style(cursor:)
+#   drop                   files dropped on the window: App.on_drop({paths, x, y})
+#   focus                  the window gained or lost the keyboard: App.on_focus(focused)
 #   on_tick(now_ms)        called every step; return true to re-render (blinking carets, timers)
+#
+# While a frame is drawn, widgets.text_width() measures with this backend's font, so Canvas
+# widgets place carets and selections exactly.
 
 from "layout" import layout
 from "paint" import paint, hit, hit_box
+from "widgets" import set_measure
+
+# The deepest box at (x, y), and the cursor style in force there (the nearest one set).
+fn _under(box, x, y, cursor) {
+    if not box.contains(x, y) or box.node.style.display == "none" { return nil }
+    let c = if box.node.style.cursor != nil { box.node.style.cursor } else { cursor }
+    let i = len(box.children) - 1
+    while i >= 0 {
+        let h = _under(box.children[i], x, y, c)
+        if h != nil { return h }
+        i -= 1
+    }
+    [box, c]
+}
+
+fn _keyed_under(box, x, y) {
+    if not box.contains(x, y) or box.node.style.display == "none" { return nil }
+    let i = len(box.children) - 1
+    while i >= 0 {
+        let h = _keyed_under(box.children[i], x, y)
+        if h != nil { return h }
+        i -= 1
+    }
+    if box.node.key != nil { box.node.key } else { nil }
+}
 
 struct App {
     view: fn
@@ -30,7 +63,13 @@ struct App {
     on_key: fn? = nil
     on_close: fn? = nil
     on_tick: fn? = nil
+    on_drop: fn? = nil
+    on_focus: fn? = nil
     backend: any = nil
+    hover: any = nil            # key of the deepest keyed node under the pointer
+    hover_at: any = nil         # [x, y] of the last hover event
+    cursor: str = "default"     # the pointer shape last asked of the backend
+    focused: bool = true
     tree: any = nil
     boxes: any = nil
     dirty: bool = true
@@ -46,12 +85,26 @@ struct App {
 
     # Rebuild, lay out and present one frame.
     fn render(self) {
+        let b = self.backend
+        set_measure(|t, s, w, f| b.measure(t, s, w, f))
         self.tree = self.view()
         let sz = self.backend.size()
         self.boxes = layout(self.tree, self.ctx(), sz[0], sz[1])
         self.backend.present(paint(self.boxes, self.ctx(), self.theme))
         self.dirty = false
         self.frames += 1
+        if self.hover_at != nil { self._update_cursor(self.hover_at[0], self.hover_at[1]) }
+    }
+
+    # ask the backend for the pointer shape Style(cursor:) wants at (x, y)
+    fn _update_cursor(self, x, y) {
+        if self.boxes == nil { return }
+        let u = _under(self.boxes, x, y, nil)
+        let want = if u == nil or u[1] == nil { "default" } else { u[1] }
+        if want != self.cursor {
+            self.cursor = want
+            try { self.backend.set_cursor(want) } catch e { }
+        }
     }
 
     fn _call(self, what, f, e) {
@@ -124,6 +177,26 @@ struct App {
             "key" => {
                 if self.on_key != nil { self._call("on_key", self.on_key, e) }
             },
+            "hover" => {
+                self.hover_at = [e.x, e.y]
+                if self.boxes != nil {
+                    let k = _keyed_under(self.boxes, e.x, e.y)
+                    if k != self.hover { self.hover = k; self.dirty = true }
+                    self._update_cursor(e.x, e.y)
+                }
+            },
+            "leave" => {
+                self.hover_at = nil
+                if self.hover != nil { self.hover = nil; self.dirty = true }
+            },
+            "drop" => {
+                if self.on_drop != nil { self._call("on_drop", self.on_drop, e) }
+            },
+            "focus" => {
+                self.focused = e.get("focused", true)
+                if self.on_focus != nil { self._call("on_focus", |ev| self.on_focus(ev.get("focused", true)), e) }
+                self.dirty = true
+            },
             _ => {},
         }
         true
@@ -158,6 +231,12 @@ struct App {
     }
     fn set_clipboard(self, t) {
         if self.backend != nil { try { self.backend.clipboard_set(str(t)) } catch e { } }
+    }
+    # Opens a link or file with the system's handler, when the backend can.
+    fn open_url(self, url) {
+        if self.backend == nil { return false }
+        try { return self.backend.open_url(str(url)) != false } catch e { }
+        false
     }
 
     # Opens the backend and runs until the window closes (or `max_frames` steps, for tests).
