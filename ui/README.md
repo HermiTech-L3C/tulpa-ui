@@ -138,7 +138,7 @@ Any struct implementing the `Backend` interface (`open size measure present poll
 | Backend | |
 |---|---|
 | `tulpa-ui-desktop` `Window()` / `Snapshot()` | Native window, or off-screen PNG rendering (separate package) |
-| `to_html(root)` | A standalone HTML page using CSS flexbox and grid |
+| `to_html(root, title:, background:, color:, images:, head:)` | A standalone HTML page using CSS flexbox and grid. A `Canvas` with a width and height in pixels becomes an inline SVG; `images` maps `image_op` keys to paths, URLs or `data:` URIs, and `head` is added to the page's `<head>` |
 | `Recorder()` | Headless: records display lists and plays back scripted input (`click`, `mouse`, `scroll`, `key`, `type_text`, `hover`, `leave`, `drop`, `focus`, `resize`) for tests; keeps the title, clipboard, cursor and opened links |
 
 `render_once(root, w, h)` returns the display list (`rect`, `text`, `clip` and `unclip` dicts)
