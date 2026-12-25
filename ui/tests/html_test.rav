@@ -1,4 +1,4 @@
-from "../main" import to_html, css, Column, Row, Grid, Text, Button, Style
+from "../main" import to_html, css, Column, Row, Grid, Text, Button, Canvas, Style, rect_op, text_op, image_op
 
 define_test!(exports_flex_and_grid_css, {
     let page = to_html(Column([
@@ -21,4 +21,27 @@ define_test!(exports_flex_and_grid_css, {
 define_test!(css_for_a_single_node, {
     let c = css(Row([], style: Style(wrap: true, grow: 2, border_width: 1, border_color: "#ffffff", opacity: 0.5)))
     assert (c.contains("flex-wrap:wrap") and c.contains("flex-grow:2") and c.contains("border:1px solid #ffffff") and c.contains("opacity:0.5"))
+})
+
+define_test!(a_canvas_is_exported_as_svg, {
+    let draw = |box| [
+        rect_op(0, 0, box.w, 20, fill: "#112233", border_width: 2, border_color: "#ffffff"),
+        nil,
+        text_op(0, 0, box.w, 20, "a < b", align: "center"),
+        image_op(5, 30, 40, 40, "photo"),
+        image_op(50, 30, 40, 40, "unknown"),
+    ]
+    let page = to_html(Column([Canvas(draw, key: "plot", style: Style(width: 100, height: 80))]),
+                       images: {"photo": "photo.png"}, head: "<style>@page{margin:0}</style>")
+    assert (page.contains("<svg data-key=\"plot\"") and page.contains("viewBox=\"0 0 100 80\""))
+    assert (page.contains("x=\"1.0\" y=\"1.0\" width=\"98.0\" height=\"18.0\""))
+    assert (page.contains("stroke-width=\"2.0\""))
+    assert (page.contains("text-anchor=\"middle\"") and page.contains("a &lt; b"))
+    assert (page.contains("href=\"photo.png\"") and page.split("<image").len() == 2)
+    assert (page.contains("@page{margin:0}</style></head>"))
+})
+
+define_test!(a_canvas_sized_by_its_parent_stays_an_empty_box, {
+    let page = to_html(Column([Canvas(|box| [rect_op(0, 0, box.w, box.h, fill: "#112233")], style: Style(grow: 1))]))
+    assert (page.contains("class=\"tui-canvas\"") and not page.contains("<svg"))
 })

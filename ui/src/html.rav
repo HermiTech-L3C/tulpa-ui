@@ -7,6 +7,38 @@
 from "color" import color
 from "style" import edges
 
+# A Canvas in a static page: its ops, drawn once at the size its style gives, as an inline SVG.
+# `images` maps an image_op's key to what a page can load (a path, a URL, a data: URI); an image
+# with no entry is left out. A Canvas sized by its parent has no size here, so it stays an empty box.
+fn _svg(n, pad, key, images) {
+    let w = n.style.width
+    let h = n.style.height
+    let box = {"x": 0.0, "y": 0.0, "w": float(w), "h": float(h), "node": n}
+    let out = [f"{pad}<svg{key} class=\"tui-canvas\" xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block;flex:none;{css(n)}\">"]
+    let paint = |c| if c == nil { "none" } else { color(c).css() }
+    for o in (if n.draw != nil { n.draw(box) } else { [] }) or [] {
+        if o == nil { continue }
+        let op = if o.get("opacity") != nil { f" opacity=\"{o.opacity}\"" } else { "" }
+        if o.op == "rect" {
+            # A border lies inside its rectangle; an SVG stroke straddles the line it follows.
+            let bw = o.get("border_width", 0.0)
+            let edge = if bw > 0.0 { f" stroke=\"{paint(o.border_color)}\" stroke-width=\"{bw}\"" } else { "" }
+            let radius = max(o.get("radius", 0.0) - bw / 2.0, 0.0)
+            out.push(f"{pad}  <rect x=\"{o.x + bw / 2.0}\" y=\"{o.y + bw / 2.0}\" width=\"{max(o.w - bw, 0.0)}\" height=\"{max(o.h - bw, 0.0)}\" rx=\"{radius}\" fill=\"{paint(o.get('fill'))}\"{edge}{op}/>")
+        } elif o.op == "text" {
+            let align = o.get("align", "left")
+            let x = if align == "center" { o.x + o.w / 2.0 } else { if align == "right" { o.x + o.w } else { o.x } }
+            let anchor = if align == "center" { "middle" } else { if align == "right" { "end" } else { "start" } }
+            let fam = if o.get("family") != nil { f" font-family=\"{_esc(o.family)}\"" } else { "" }
+            out.push(f"{pad}  <text x=\"{x}\" y=\"{o.y + o.h / 2.0}\" dominant-baseline=\"central\" text-anchor=\"{anchor}\" font-size=\"{o.get('size', 14.0)}\" font-weight=\"{o.get('weight', 'normal')}\"{fam} fill=\"{if o.get('color') != nil { color(o.color).css() } else { 'currentColor' }}\"{op}>{_esc(o.text)}</text>")
+        } elif o.op == "image" and images.get(o.key) != nil {
+            out.push(f"{pad}  <image x=\"{o.x}\" y=\"{o.y}\" width=\"{o.w}\" height=\"{o.h}\" href=\"{_esc(images[o.key])}\"{op}/>")
+        }
+    }
+    out.push(f"{pad}</svg>")
+    out.join("\n")
+}
+
 fn _esc(s) {
     str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
@@ -88,24 +120,27 @@ fn css(n) {
     d.join(";")
 }
 
-fn _el(n, depth) {
+fn _el(n, depth, images) {
     let pad = "  ".repeat(depth)
     let key = if n.key != nil { f" data-key=\"{_esc(n.key)}\"" } else { "" }
     let st = f" style=\"{css(n)}\""
     if n.kind == "text" { return f"{pad}<span{key}{st}>{_esc(n.text)}</span>" }
+    let fixed = |v| v != nil and type(v) != "str"
+    if n.kind == "canvas" and fixed(n.style.width) and fixed(n.style.height) { return _svg(n, pad, key, images) }
     let tag = if n.kind == "button" { "button" } else { "div" }
     let attrs = if n.kind == "button" and n.disabled { " disabled" } else { "" }
-    let inner = n.children.map(|c| _el(c, depth + 1)).join("\n")
+    let inner = n.children.map(|c| _el(c, depth + 1, images)).join("\n")
     f"{pad}<{tag} class=\"tui-{n.kind}\"{key}{attrs}{st}>\n{inner}\n{pad}</{tag}>"
 }
 
-# A complete HTML document for a node tree.
-fn to_html(root, title = "Tulpa UI", background = "#07090d", color = "#e6edf3") {
+# A complete HTML document for a node tree. `images` gives the pictures Canvas image ops name;
+# `head` is added to the page's head (print sizes, fonts).
+fn to_html(root, title = "Tulpa UI", background = "#07090d", color = "#e6edf3", images = {}, head = "") {
     "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
     f"<title>{_esc(title)}</title>\n" +
     f"<style>html,body{{margin:0;height:100%;background:{background};color:{color};" +
     "font:14px/1.3 system-ui,-apple-system,'Segoe UI',sans-serif}" +
-    "body>div{min-height:100%}button{font:inherit;cursor:pointer}</style>\n</head>\n<body>\n" +
-    _el(root, 0) + "\n</body>\n</html>\n"
+    "body>div{min-height:100%}button{font:inherit;cursor:pointer}</style>\n" + head + "</head>\n<body>\n" +
+    _el(root, 0, images) + "\n</body>\n</html>\n"
 }
