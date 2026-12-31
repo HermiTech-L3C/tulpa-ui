@@ -491,7 +491,7 @@ struct TextArea {
 
     fn _draw(self, T, b, focused) {
         let pad = 8.0
-        let w = b.w - pad * 2
+        let w = b.w - pad - 16.0           # the right 16 px stay clear of the scroll bar's strip
         self.width = w
         self.height = b.h - pad * 2
         self.rows = self.layout_rows(w)
@@ -556,7 +556,7 @@ struct TextArea {
         Canvas(|b| self._draw(T, b, focused), key: key,
                style: Style(grow: if height == nil { 1 } else { 0 }, height: height, min_height: 60, cursor: "text"),
                on_mouse: |e| self._mouse(e, on_focus),
-               on_scroll: |e| { self.scroll = clamp(self.scroll + e.dy, 0, self._maxs()) })
+               on_scroll: |e| { self.scroll = max(0.0, self.scroll + e.dy) })   # _draw clamps the top end
     }
 }
 
@@ -576,7 +576,8 @@ const SB_MIN = 28                          # the thumb's least height
 struct ScrollBar {
     grab: num = -1                         # while dragging: the pointer's place within the thumb
 
-    fn _thumb(self, bh, maxs) { max(SB_MIN * 1.0, bh * bh / (bh + maxs)) }
+    # at least SB_MIN tall, but never more than half the view, so a short view keeps some travel
+    fn _thumb(self, bh, maxs) { max(min(SB_MIN * 1.0, bh / 2), bh * bh / (bh + maxs)) }
 
     fn ops(self, T, b, pos, maxs, color = nil) {
         if maxs <= 0 { return [] }
@@ -597,7 +598,10 @@ struct ScrollBar {
             if self.grab >= 0 { self.grab = -1; return pos }
             return nil
         }
-        if maxs <= 0 { self.grab = -1; return nil }
+        if maxs <= 0 {
+            if self.grab >= 0 { return 0.0 }   # the content shrank mid-drag: keep the gesture till mouseup
+            return nil
+        }
         let th = self._thumb(bh, maxs)
         if e.type == "mousedown" {
             if e.x < bx + bw - SB_HIT { return nil }
@@ -606,7 +610,8 @@ struct ScrollBar {
         } elif e.type != "mousemove" or self.grab < 0 {
             return nil
         }
-        let span = max(1.0, bh - th)
+        let span = bh - th                 # the same travel that ops() draws with
+        if span <= 0 { return pos }
         clamp((e.y - self.grab - by) / span * maxs, 0, maxs)
     }
 }
