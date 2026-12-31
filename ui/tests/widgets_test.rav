@@ -1,7 +1,7 @@
 # Widgets: themes, TextField, TextArea, ListView, FocusRing, buttons and tabs, hover with cursors,
 # drops and focus events, and text measured with the backend's metrics.
 from "../main" import App, Recorder, Column, Row, Text, Style, dark, light, theme_from, load_theme, button, chip, tabs,
-    title_bar, status_bar, FocusRing, TextField, TextArea, ListView, text_width, index_at, fit_text, wrap_text, key_event
+    title_bar, status_bar, FocusRing, TextField, TextArea, ListView, ScrollBar, text_width, index_at, fit_text, wrap_text, key_event
 
 fn setup(app, w = 400, h = 300) {
     let rec = Recorder(width: w, height: h)
@@ -116,6 +116,80 @@ define_test!(list_view_selects_by_key_mouse_and_wheel, {
     assert_eq!(l.offset, 120.0)
     app.render()
     assert!(rec.texts().contains("row 4"))
+})
+
+define_test!(scroll_bars_drag_and_jump, {
+    let rows = []
+    for i in 0..100 { rows.push({"text": f"row {i}"}) }
+    let l = ListView(rows: rows, row_h: 30)
+    let app = App(view: || Column([l.view(dark(), "l")], style: Style(height: 300)))
+    let rec = setup(app)
+    app.render()
+    # a press on the track near the bottom jumps there, and a drag up moves back toward the top
+    rec.mouse("mousedown", 395, 290, 1)
+    app.step()
+    assert!(l.offset > 2500.0)
+    assert_eq!(l.selected, -1)
+    rec.mouse("mousemove", 395, 20, 1)
+    app.step()
+    assert!(l.offset < 100.0)
+    rec.mouse("mouseup", 395, 20, 1)
+    app.step()
+    # away from the bar, a press still selects a row
+    rec.mouse("mousedown", 50, 15, 1)
+    app.step()
+    assert!(l.selected >= 0)
+    let t = TextArea()
+    t.init()
+    let lines = []
+    for i in 0..200 { lines.push(f"line {i}") }
+    t.set(lines.join("\n"))
+    let app2 = App(view: || Column([t.view(dark(), false, nil, "t")], style: Style(height: 300)))
+    let rec2 = setup(app2)
+    app2.render()
+    rec2.mouse("mousedown", 395, 290, 1)
+    app2.step()
+    assert!(t.scroll > 3000.0)
+})
+
+define_test!(scroll_bar_edge_cases, {
+    let sb = ScrollBar()
+    let box = [0, 0, 400, 28]
+    # a 28 px view still has travel: pressing the thumb where it sits keeps the offset
+    let maxs = 2972.0
+    let th = sb._thumb(28.0, maxs)
+    assert!(th <= 14.0)
+    let ty = (28.0 - th) * 0.5
+    let at = sb.mouse({"type": "mousedown", "x": 395, "y": ty + th / 2, "box": box}, 1486.0, maxs)
+    assert!(abs(at - 1486.0) < 1.0)
+    # moving one pixel moves a fraction of the range, not all of it
+    let next = sb.mouse({"type": "mousemove", "x": 395, "y": ty + th / 2 + 1, "box": box}, at, maxs)
+    assert!(next < maxs)
+    # the content shrinking to fit mid-drag keeps the gesture until mouseup
+    assert_eq!(sb.mouse({"type": "mousemove", "x": 395, "y": 20, "box": box}, next, 0.0), 0.0)
+    assert_eq!(sb.mouse({"type": "mouseup", "x": 395, "y": 20, "box": box}, 0.0, 0.0), 0.0)
+    assert_eq!(sb.mouse({"type": "mousemove", "x": 395, "y": 20, "box": box}, 0.0, 0.0), nil)
+    # a fractional travel keeps a thumb press where it is
+    let b2 = [0, 0, 400, 300]
+    let sb2 = ScrollBar()
+    let th2 = sb2._thumb(300.0, 0.5)
+    let pos = sb2.mouse({"type": "mousedown", "x": 395, "y": (300.0 - th2) * 1.0 + th2 / 2, "box": b2}, 0.5, 0.5)
+    assert!(abs(pos - 0.5) < 0.01)
+})
+
+define_test!(textarea_wheel_after_paste_keeps_movement, {
+    let t = TextArea()
+    t.init()
+    let app = App(view: || Column([t.view(dark(), false, nil, "t")], style: Style(height: 300)))
+    let rec = setup(app)
+    app.render()
+    let lines = []
+    for i in 0..200 { lines.push(f"line {i}") }
+    t.set(lines.join("\n"))
+    rec.scroll(50, 50, 120)
+    app.step()
+    app.render()
+    assert!(t.scroll >= 120.0)
 })
 
 define_test!(focus_ring_cycles_with_tab, {
