@@ -118,6 +118,40 @@ define_test!(list_view_selects_by_key_mouse_and_wheel, {
     assert!(rec.texts().contains("row 4"))
 })
 
+define_test!(scroll_bars_drag_and_jump, {
+    let rows = []
+    for i in 0..100 { rows.push({"text": f"row {i}"}) }
+    let l = ListView(rows: rows, row_h: 30)
+    let app = App(view: || Column([l.view(dark(), "l")], style: Style(height: 300)))
+    let rec = setup(app)
+    app.render()
+    # a press on the track near the bottom jumps there, and a drag up moves back toward the top
+    rec.mouse("mousedown", 395, 290, 1)
+    app.step()
+    assert!(l.offset > 2500.0)
+    assert_eq!(l.selected, -1)
+    rec.mouse("mousemove", 395, 20, 1)
+    app.step()
+    assert!(l.offset < 100.0)
+    rec.mouse("mouseup", 395, 20, 1)
+    app.step()
+    # away from the bar, a press still selects a row
+    rec.mouse("mousedown", 50, 15, 1)
+    app.step()
+    assert!(l.selected >= 0)
+    let t = TextArea()
+    t.init()
+    let lines = []
+    for i in 0..200 { lines.push(f"line {i}") }
+    t.set(lines.join("\n"))
+    let app2 = App(view: || Column([t.view(dark(), false, nil, "t")], style: Style(height: 300)))
+    let rec2 = setup(app2)
+    app2.render()
+    rec2.mouse("mousedown", 395, 290, 1)
+    app2.step()
+    assert!(t.scroll > 3000.0)
+})
+
 define_test!(focus_ring_cycles_with_tab, {
     let r = FocusRing(order: ["a", "b", "c"], current: "a")
     assert!(r.key(k("Tab")))

@@ -373,12 +373,15 @@ struct TextArea {
     family: any = nil
     wrap: bool = true
     scroll: num = 0
+    bar: any = nil                  # its ScrollBar
     width: num = 400
     height: num = 200
     rows: list = []                 # [line, start col, end col] per visual row, from the last draw
     on_change: fn? = nil
 
     fn init(self) { if self.buf == nil { self.buf = TextBuffer() } }
+    fn _bar(self) { if self.bar == nil { self.bar = ScrollBar() }; self.bar }
+    fn _maxs(self) { max(0.0, len(self.rows) * self.line_h - self.height) }
     fn text(self) { self.buf.lines.join("\n") }
     fn set(self, t) {
         self.buf.set_text(str(t).replace("\r\n", "\n"))
@@ -529,15 +532,13 @@ struct TextArea {
             }
             ri += 1
         }
-        if maxs > 0 {
-            let th = max(24.0, b.h * b.h / (b.h + maxs))
-            let ty = b.y + (b.h - th) * (self.scroll / maxs)
-            ops.push(rect_op(b.x + b.w - 5, ty, 3, th, fill: T.border, radius: 2))
-        }
+        for o in self._bar().ops(T, b, self.scroll, maxs) { ops.push(o) }
         ops
     }
 
     fn _mouse(self, e, on_focus) {
+        let to = self._bar().mouse(e, self.scroll, self._maxs())
+        if to != nil { self.scroll = to; return }
         if on_focus != nil and e.type == "mousedown" { on_focus() }
         let p = self._pos_at(e.x - e.box[0] - 8, e.y - e.box[1] - 8)
         if e.type == "mousedown" {
@@ -555,7 +556,58 @@ struct TextArea {
         Canvas(|b| self._draw(T, b, focused), key: key,
                style: Style(grow: if height == nil { 1 } else { 0 }, height: height, min_height: 60, cursor: "text"),
                on_mouse: |e| self._mouse(e, on_focus),
-               on_scroll: |e| { self.scroll = max(0, self.scroll + e.dy) })
+               on_scroll: |e| { self.scroll = clamp(self.scroll + e.dy, 0, self._maxs()) })
+    }
+}
+
+# ------------------------------------------------------------------ ScrollBar
+
+# A scroll bar on the right edge of a scrolling Canvas that the mouse can use: a press on the thumb
+# drags it, a press on the track jumps there and keeps dragging. Keep one per scrolling view:
+#
+#   draw:   ops += self.bar.ops(T, b, self.scroll, maxs)
+#   mouse:  let to = self.bar.mouse(e, self.scroll, maxs)
+#           if to != nil { self.scroll = to; return }      # the bar took the event
+#
+# maxs is how far the view can scroll (content height minus view height); nothing shows at 0.
+const SB_HIT = 14                          # the strip on the right edge that belongs to the bar
+const SB_MIN = 28                          # the thumb's least height
+
+struct ScrollBar {
+    grab: num = -1                         # while dragging: the pointer's place within the thumb
+
+    fn _thumb(self, bh, maxs) { max(SB_MIN * 1.0, bh * bh / (bh + maxs)) }
+
+    fn ops(self, T, b, pos, maxs, color = nil) {
+        if maxs <= 0 { return [] }
+        let th = self._thumb(b.h, maxs)
+        let ty = b.y + (b.h - th) * clamp(pos / maxs, 0, 1)
+        let on = self.grab >= 0
+        [rect_op(b.x + b.w - 11, b.y + 2, 8, b.h - 4, fill: "#ffffff14", radius: 4),
+         rect_op(b.x + b.w - 11, ty, 8, th, fill: if on { T.accent } else { if color != nil { color } else { T.border } }, radius: 4)]
+    }
+
+    # a mouse event on the view: the new scroll position when the bar takes it, else nil
+    fn mouse(self, e, pos, maxs) {
+        let bx = e.box[0]
+        let by = e.box[1]
+        let bw = e.box[2]
+        let bh = e.box[3]
+        if e.type == "mouseup" {
+            if self.grab >= 0 { self.grab = -1; return pos }
+            return nil
+        }
+        if maxs <= 0 { self.grab = -1; return nil }
+        let th = self._thumb(bh, maxs)
+        if e.type == "mousedown" {
+            if e.x < bx + bw - SB_HIT { return nil }
+            let ty = by + (bh - th) * clamp(pos / maxs, 0, 1)
+            self.grab = if e.y >= ty and e.y <= ty + th { e.y - ty } else { th / 2 }
+        } elif e.type != "mousemove" or self.grab < 0 {
+            return nil
+        }
+        let span = max(1.0, bh - th)
+        clamp((e.y - self.grab - by) / span * maxs, 0, maxs)
     }
 }
 
@@ -573,6 +625,10 @@ struct ListView {
     empty: str = "Nothing here"
     on_select: fn? = nil
     on_activate: fn? = nil
+    bar: any = nil                  # its ScrollBar
+
+    fn _bar(self) { if self.bar == nil { self.bar = ScrollBar() }; self.bar }
+    fn _maxo(self) { max(0.0, len(self.rows) * self.row_h - self.height) }
 
     fn set_rows(self, rows) {
         self.rows = rows
@@ -613,6 +669,8 @@ struct ListView {
     }
 
     fn _mouse(self, e) {
+        let to = self._bar().mouse(e, self.offset, self._maxo())
+        if to != nil { self.offset = to; return }
         if e.type != "mousedown" { return }
         let i = int((e.y - e.box[1] + self.offset) / self.row_h)
         if i < 0 or i >= len(self.rows) { return }
@@ -666,11 +724,7 @@ struct ListView {
         if len(self.rows) == 0 {
             ops.push(text_op(b.x, b.y + 20, b.w, 30, self.empty, color: T.muted, size: 13, align: "center"))
         }
-        let maxo = len(self.rows) * self.row_h - b.h
-        if maxo > 0 {
-            let th = max(24.0, b.h * b.h / (b.h + maxo))
-            ops.push(rect_op(b.x + b.w - 5, b.y + (b.h - th) * (self.offset / maxo), 3, th, fill: T.border, radius: 2))
-        }
+        for o in self._bar().ops(T, b, self.offset, self._maxo()) { ops.push(o) }
         ops
     }
 
